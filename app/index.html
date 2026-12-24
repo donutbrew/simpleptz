@@ -137,6 +137,19 @@ header {
   display: none; /* visual divider between cols if needed */
 }
 
+/* ── Video preview ── */
+.preview-panel {
+  display: none; width: 100%; min-width: 0; aspect-ratio: 16/9;
+  background: #080a0c; border: 1px solid var(--border); border-radius: 8px;
+  overflow: hidden; align-items: center; justify-content: center;
+}
+.preview-panel.visible { display: flex; }
+.preview-panel img { width: 100%; height: 100%; object-fit: contain; }
+.preview-placeholder {
+  font-family: var(--mono); font-size: 10px; letter-spacing: 1px; color: var(--dim);
+  text-transform: uppercase;
+}
+
 /* ── Pan/Tilt section ── */
 .pt-wrap { display: flex; flex-direction: column; align-items: center; gap: 8px; width: 224px; }
 .pt-header {
@@ -285,6 +298,9 @@ header {
   align-self: start;
 }
 .speed-title { font-family: var(--mono); font-size: 9px; letter-spacing: 2px; color: var(--dim); text-transform: uppercase; }
+.speed-fixed { display: none; font-family: var(--mono); font-size: 10px; color: var(--dim); line-height: 1.5; }
+.speed-fixed.visible { display: block; }
+.speed-panel.fixed .speed-row { display: none; }
 .speed-row { display: flex; align-items: center; gap: 8px; }
 .speed-row label { font-family: var(--mono); font-size: 10px; color: var(--dim); width: 28px; text-transform: uppercase; }
 .speed-val   { font-family: var(--mono); font-size: 14px; color: var(--accent); width: 22px; text-align: right; }
@@ -348,11 +364,11 @@ input[type=range]::-webkit-slider-thumb {
 }
 .modal-title { font-family: var(--mono); font-size: 11px; letter-spacing: 3px; color: var(--accent); text-transform: uppercase; }
 .cfg-hdrs {
-  display: grid; grid-template-columns: 22px 1fr 1fr 1fr 28px; gap: 6px;
+  display: grid; grid-template-columns: 22px 1fr 1fr 1fr 92px 28px; gap: 6px;
 }
 .cfg-hdrs span { font-family: var(--mono); font-size: 9px; letter-spacing: 1px; color: var(--dim); text-transform: uppercase; }
 .cfg-row {
-  display: grid; grid-template-columns: 22px 1fr 1fr 1fr 28px; gap: 6px; align-items: center;
+  display: grid; grid-template-columns: 22px 1fr 1fr 1fr 92px 28px; gap: 6px; align-items: center;
 }
 .cfg-num { font-family: var(--mono); font-size: 13px; color: var(--dim); text-align: center; }
 .cfg-in {
@@ -362,6 +378,12 @@ input[type=range]::-webkit-slider-thumb {
 }
 .cfg-in:focus { border-color: var(--accent); }
 .cfg-in::placeholder { color: var(--dim); }
+.cfg-select {
+  background: var(--btn); border: 1px solid var(--border); border-radius: 6px;
+  color: var(--text); font-family: var(--mono); font-size: 10px;
+  padding: 8px 4px; outline: none; width: 100%; height: 31px;
+}
+.cfg-select:focus { border-color: var(--accent); }
 .del-btn {
   background: transparent; border: 1px solid var(--border); border-radius: 5px;
   color: var(--dim); font-size: 13px; width: 28px; height: 28px;
@@ -438,14 +460,21 @@ input[type=range]::-webkit-slider-thumb {
 }
 
 /* ── Responsive ── */
-@media (max-width: 520px) {
+@media (max-width: 700px) {
+  .app { padding: 8px; gap: 8px; }
   .dpad  { grid-template-columns: 64px 64px 64px; grid-template-rows: 64px 64px 64px; }
   .dpad.d8 { grid-template-columns: 64px 64px 64px; grid-template-rows: 64px 64px 64px; }
-  .two-col { grid-template-columns: 216px 1fr; }
-  .pt-wrap, .zf-wrap { width: 216px; }
-  .cfg-hdrs { grid-template-columns: 20px 1fr 1fr 28px; }
+  .two-col { grid-template-columns: minmax(0, 1fr); }
+  #row1 .preview-panel { order: -1; }
+  .pt-wrap { width: 216px; justify-self: center; }
+  .zf-wrap { width: 100%; max-width: 360px; justify-self: center; }
+  .speed-panel { width: 100%; }
+  .cam-selector { gap: 4px; }
+  .cam-btn { max-width: none; flex-basis: 64px; }
+  .presets-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .cfg-hdrs { grid-template-columns: 20px 1fr 1fr 92px 28px; }
   .cfg-hdrs .ch { display: none; }
-  .cfg-row  { grid-template-columns: 20px 1fr 1fr 28px; }
+  .cfg-row  { grid-template-columns: 20px 1fr 1fr 92px 28px; }
   .cfg-row  .ci { display: none; }
 }
 </style>
@@ -550,6 +579,11 @@ input[type=range]::-webkit-slider-thumb {
       </div>
     </div>
 
+    <div class="preview-panel" id="videoPreview">
+      <div class="preview-placeholder" id="previewPlaceholder">Preview off</div>
+      <img id="previewImage" alt="Camera preview" onerror="retryPreview()" hidden>
+    </div>
+
   </div>
 
   <!-- ── Row 2: Zoom+Focus | Speed ── -->
@@ -575,8 +609,9 @@ input[type=range]::-webkit-slider-thumb {
     </div>
 
     <!-- Speed -->
-    <div class="speed-panel">
+    <div class="speed-panel" id="speedPanel">
       <div class="speed-title">Speed</div>
+      <div class="speed-fixed" id="speedFixed">Camera-controlled</div>
       <div class="speed-row">
         <label>PAN</label>
         <input type="range" id="panSpeed" min="1" max="24" value="8"
@@ -621,7 +656,7 @@ input[type=range]::-webkit-slider-thumb {
     <div class="modal-title">Camera Configuration</div>
     <div class="cfg-hdrs">
       <span></span><span>Name</span><span>IP Address</span>
-      <span class="ch">User:Pass</span><span></span>
+      <span class="ch">User:Pass</span><span>Protocol</span><span></span>
     </div>
     <div id="cfgRows"></div>
     <div class="cam-count-row">
@@ -629,6 +664,13 @@ input[type=range]::-webkit-slider-thumb {
       <button class="count-btn" id="removeCamBtn" onclick="removeCam()">&#8722;</button>
       <div class="count-num" id="camCountNum">4</div>
       <button class="count-btn" onclick="addCam()">+</button>
+    </div>
+    <div class="toggle-row">
+      <div class="toggle-lbl">Video preview</div>
+      <label class="tog">
+        <input type="checkbox" id="videoPreviewToggle" onchange="setVideoPreview(this.checked)">
+        <span class="tog-track"></span>
+      </label>
     </div>
     <div class="toggle-row">
       <div class="toggle-lbl">Keep screen awake</div>
@@ -665,16 +707,23 @@ function esc(s) {
 
 // ── Data ───────────────────────────────────────────────────────────
 var DEFAULT_CAMS = [
-  {name:'CAM 1',ip:'192.168.100.51',user:'admin',pass:'admin'},
-  {name:'CAM 2',ip:'192.168.100.52',user:'admin',pass:'admin'},
-  {name:'CAM 3',ip:'192.168.100.53',user:'admin',pass:'admin'},
-  {name:'CAM 4',ip:'192.168.100.54',user:'admin',pass:'admin'},
+  {name:'CAM 1',ip:'192.168.100.51',user:'admin',pass:'admin',protocol:'smtav'},
+  {name:'CAM 2',ip:'192.168.100.52',user:'admin',pass:'admin',protocol:'smtav'},
+  {name:'CAM 3',ip:'192.168.100.53',user:'admin',pass:'admin',protocol:'smtav'},
+  {name:'CAM 4',ip:'192.168.100.54',user:'admin',pass:'admin',protocol:'smtav'},
 ];
 var cameras = loadCameras(), selectedCam = 0, presetMode = 'call', draftCameras = [];
 var camStatus = {};
 
 function loadCameras() {
-  try { var s = localStorage.getItem('ptz_cameras'); if (s) return JSON.parse(s); } catch(e){}
+  try {
+    var s = localStorage.getItem('ptz_cameras');
+    if (s) {
+      var saved=JSON.parse(s);
+      saved.forEach(function(c){ if(!c.protocol) c.protocol='smtav'; });
+      return saved;
+    }
+  } catch(e){}
   return JSON.parse(JSON.stringify(DEFAULT_CAMS));
 }
 function saveCameras() {
@@ -717,6 +766,65 @@ function getTilt() { return document.getElementById('tiltSpeed').value; }
 function getZoom() { return document.getElementById('zoomSpeed').value; }
 
 // ── Camera selector ────────────────────────────────────────────────
+function previewUrl(c) {
+  if(!c||c.protocol!=='hisilicon'||!c.ip) return '';
+  var params=new URLSearchParams({ip:c.ip,user:c.user||'admin',pass:c.pass||''});
+  return '/preview?'+params.toString();
+}
+function applyVideoPreview() {
+  var enabled=localStorage.getItem('ptz_preview')==='1';
+  var panel=document.getElementById('videoPreview');
+  var image=document.getElementById('previewImage');
+  var placeholder=document.getElementById('previewPlaceholder');
+  var c=cameras[selectedCam];
+  panel.classList.toggle('visible', enabled);
+  if(enabled&&c&&c.protocol==='hisilicon'){
+    var url=previewUrl(c);
+    if(image.getAttribute('src')!==url) image.setAttribute('src',url);
+    image.hidden=false;
+    placeholder.hidden=true;
+  }else{
+    image.hidden=true;
+    image.removeAttribute('src');
+    placeholder.hidden=false;
+    placeholder.textContent=c&&c.protocol!=='hisilicon'?'Preview requires HiSilicon':'Preview off';
+  }
+}
+var previewRetryTimer=null;
+function retryPreview() {
+  var c=cameras[selectedCam];
+  if(localStorage.getItem('ptz_preview')!=='1'||!c||c.protocol!=='hisilicon') return;
+  clearTimeout(previewRetryTimer);
+  previewRetryTimer=setTimeout(function(){
+    var image=document.getElementById('previewImage');
+    var url=previewUrl(c)+'&retry='+Date.now();
+    image.setAttribute('src',url);
+  },3000);
+}
+function setVideoPreview(on) {
+  localStorage.setItem('ptz_preview',on?'1':'0');
+  applyVideoPreview();
+}
+function loadVideoPreview() {
+  document.getElementById('videoPreviewToggle').checked=localStorage.getItem('ptz_preview')==='1';
+  applyVideoPreview();
+}
+
+function applyCameraMode() {
+  var c=cameras[selectedCam];
+  var hisilicon=!!(c&&c.protocol==='hisilicon');
+  var fixed=hisilicon;
+  document.getElementById('speedPanel').classList.toggle('fixed',fixed);
+  document.getElementById('speedFixed').classList.toggle('visible',fixed);
+  document.querySelector('.presets-wrap').style.display=hisilicon?'none':'';
+  document.querySelectorAll('[data-dir="home"]').forEach(function(b){ b.style.display=hisilicon?'none':''; });
+}
+function applyCameraSpeedMode() {
+  var c=cameras[selectedCam];
+  var fixed=!!(c&&c.protocol==='hisilicon');
+  document.getElementById('speedPanel').classList.toggle('fixed',fixed);
+  document.getElementById('speedFixed').classList.toggle('visible',fixed);
+}
 function renderCams() {
   var el = document.getElementById('camSelector');
   el.innerHTML = '';
@@ -728,7 +836,7 @@ function renderCams() {
       '<div class="cam-name">'+ esc(c.name) +'</div>'+
       '<div class="cam-ip">'  + esc(c.ip)   +'</div>'+
       '<div class="cam-dot'   + (camStatus[i]?' '+camStatus[i]:'') +'" id="dot-'+i+'"></div>';
-    b.onclick = function() { selectedCam=i; renderCams(); };
+    b.onclick = function() { selectedCam=i; renderCams(); applyVideoPreview(); applyCameraMode(); };
     el.appendChild(b);
   });
 }
@@ -756,6 +864,10 @@ function applyPresetMode(m, save) {
 }
 function setPresetMode(m) { applyPresetMode(m); }
 function handlePreset(n) {
+  if(cameras[selectedCam]&&cameras[selectedCam].protocol==='hisilicon'){
+    showToast('Presets unsupported','err');
+    return;
+  }
   sendPTZ('/cgi-bin/ptzctrl.cgi?ptzcmd&'+(presetMode==='call'?'poscall':'posset')+'&'+n);
   showToast(presetMode==='set'?'Preset '+n+' saved':'Preset '+n, 'ok');
 }
@@ -764,24 +876,79 @@ function handlePreset(n) {
 function sendPTZ(path) {
   var c = cameras[selectedCam];
   if (!c||!c.ip) { showToast('No camera IP','err'); return; }
-  fetch('http://'+c.ip+path, {
-    credentials:'include',
-    headers:{'Authorization':'Basic '+btoa(c.user+':'+c.pass)},
-    mode:'no-cors'
-  }).catch(function(){});
+
+  if(c.protocol==='hisilicon') {
+    var match=path.match(/ptzcmd&([^&]+)/);
+    if(!match) return;
+    var action=match[1];
+    var parts=path.split('&');
+
+    if(action==='ptzstop'||action==='zoomstop'||action==='focusstop') {
+      path='/cgi-bin/hi3510/ptzctrl.cgi?-step=0&-speed=1&-act=stop';
+    } else if(action==='leftup'||action==='rightup'||action==='leftdown'||action==='rightdown') {
+      return;
+    } else if(action==='left'||action==='right') {
+      path='/cgi-bin/hi3510/ptzctrl.cgi?-step=1&-speed='+encodeURIComponent(parts[2]||getPan())+'&-act='+encodeURIComponent(action);
+    } else if(action==='up'||action==='down') {
+      path='/cgi-bin/hi3510/ptzctrl.cgi?-step=1&-speed='+encodeURIComponent(parts[3]||getTilt())+'&-act='+encodeURIComponent(action);
+    } else if(action==='zoomin'||action==='zoomout') {
+      path='/cgi-bin/hi3510/ptzctrl.cgi?-step=1&-speed='+encodeURIComponent(parts[2]||getZoom())+'&-act='+encodeURIComponent(action);
+    } else if(action==='focusin'||action==='focusout') {
+      path='/cgi-bin/hi3510/ptzctrl.cgi?-step=1&-speed='+encodeURIComponent(parts[2]||getZoom())+'&-act='+encodeURIComponent(action);
+    } else {
+      return;
+    }
+  }
+
+  fetch('/ptz', {
+    method:'POST',
+    headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({ip:c.ip,path:path,user:c.user||'admin',pass:c.pass||''})
+  }).then(function(response){
+    return response.json();
+  }).catch(function(){
+    return fetch('http://'+c.ip+path, {
+      credentials:'include',
+      headers:{'Authorization':'Basic '+btoa((c.user||'admin')+':'+(c.pass||''))},
+      mode:'no-cors'
+    }).catch(function(){});
+  });
 }
-function sendHome() { sendPTZ('/cgi-bin/ptzctrl.cgi?ptzcmd&home'); showToast('Home','ok'); }
+function sendHome() {
+  if(cameras[selectedCam]&&cameras[selectedCam].protocol==='hisilicon'){
+    showToast('Home unsupported','err');
+    return;
+  }
+  sendPTZ('/cgi-bin/ptzctrl.cgi?ptzcmd&home'); showToast('Home','ok');
+}
 
 // ── Move buttons ───────────────────────────────────────────────────
+var diagonalTimer=null;
 function startMove(btn) {
   btn.classList.add('pressed');
   var a=btn.dataset.cs, t=btn.dataset.type;
-  if      (t==='zoom')  sendPTZ('/cgi-bin/ptzctrl.cgi?ptzcmd&'+a+'&'+getZoom());
-  else if (t==='focus') sendPTZ('/cgi-bin/ptzctrl.cgi?ptzcmd&'+a+'&'+getZoom());
-  else                  sendPTZ('/cgi-bin/ptzctrl.cgi?ptzcmd&'+a+'&'+getPan()+'&'+getTilt());
+  var c=cameras[selectedCam];
+  if(c&&c.protocol==='hisilicon'&&!t&&(a==='leftup'||a==='rightup'||a==='leftdown'||a==='rightdown')){
+    clearInterval(diagonalTimer);
+    var horizontal=a.indexOf('left')===0?'left':'right';
+    var vertical=a.indexOf('up')>0?'up':'down';
+    var phase=0;
+    sendPTZ('/cgi-bin/ptzctrl.cgi?ptzcmd&'+horizontal+'&'+getPan()+'&'+getTilt());
+    diagonalTimer=setInterval(function(){
+      phase=phase?0:1;
+      sendPTZ('/cgi-bin/ptzctrl.cgi?ptzcmd&'+(phase?vertical:horizontal)+'&'+getPan()+'&'+getTilt());
+    },120);
+  }else if(t==='zoom'){
+    sendPTZ('/cgi-bin/ptzctrl.cgi?ptzcmd&'+a+'&'+getZoom());
+  }else if(t==='focus'){
+    sendPTZ('/cgi-bin/ptzctrl.cgi?ptzcmd&'+a+'&'+getZoom());
+  }else{
+    sendPTZ('/cgi-bin/ptzctrl.cgi?ptzcmd&'+a+'&'+getPan()+'&'+getTilt());
+  }
 }
 function stopMove(btn) {
   btn.classList.remove('pressed');
+  clearInterval(diagonalTimer); diagonalTimer=null;
   if (!btn.dataset.cx) return;
   if      (btn.dataset.type==='zoom')  sendPTZ('/cgi-bin/ptzctrl.cgi?ptzcmd&zoomstop');
   else if (btn.dataset.type==='focus') sendPTZ('/cgi-bin/ptzctrl.cgi?ptzcmd&focusstop');
@@ -879,6 +1046,14 @@ function showToast(msg,type){
 // ── Online ping ────────────────────────────────────────────────────
 function pingCam(i){
   var c=cameras[i]; if(!c||!c.ip) return;
+  if(c.protocol==='hisilicon'){
+    fetch('/ptz',{method:'POST',headers:{'Content-Type':'application/json'},cache:'no-store',
+      body:JSON.stringify({ip:c.ip,path:'/cgi-bin/hi3510/ptzctrl.cgi?-step=0&-speed=1&-act=stop',user:c.user||'admin',pass:c.pass||''})
+    }).then(function(response){return response.json();})
+      .then(function(result){setDot(i,result.ok?'online':'offline');})
+      .catch(function(){setDot(i,'offline');});
+    return;
+  }
   fetch('http://'+c.ip+'/cgi-bin/param.cgi?get_device_conf',{
     mode:'no-cors', credentials:'include',
     headers:{'Authorization':'Basic '+btoa(c.user+':'+c.pass)},
@@ -913,6 +1088,10 @@ function renderCfgRows(){
       '<input class="cfg-in" placeholder="CAM '+(i+1)+'" value="'+esc(c.name)+'" data-f="name">'+
       '<input class="cfg-in" placeholder="192.168.100.5'+(i+1)+'" value="'+esc(c.ip)+'" data-f="ip">'+
       '<input class="cfg-in ci" placeholder="admin:admin" value="'+esc(c.user)+':'+esc(c.pass)+'" data-f="creds">'+
+      '<select class="cfg-select" data-f="protocol" title="Camera protocol">'+
+        '<option value="smtav"'+(c.protocol==='smtav'?' selected':'')+'>SMTAV</option>'+
+        '<option value="hisilicon"'+(c.protocol==='hisilicon'?' selected':'')+'>HiSilicon</option>'+
+      '</select>'+
       '<button class="del-btn" data-di="'+i+'" title="Remove">&#10005;</button>';
     el.appendChild(row);
   });
@@ -932,10 +1111,11 @@ function flushDraft(){
       var f=inp.dataset.f;
       if(f==='name')  draftCameras[i].name=inp.value.trim()||'CAM '+(i+1);
       if(f==='ip')    draftCameras[i].ip=inp.value.trim();
+      if(f==='protocol') draftCameras[i].protocol=inp.value||'smtav';
       if(f==='creds'){
         var pts=inp.value.split(':');
         draftCameras[i].user=pts[0].trim()||'admin';
-        draftCameras[i].pass=pts.slice(1).join(':').trim()||'admin';
+        draftCameras[i].pass=pts.slice(1).join(':').trim();
       }
     });
   });
@@ -943,7 +1123,7 @@ function flushDraft(){
 function addCam(){
   flushDraft();
   var n=draftCameras.length+1;
-  draftCameras.push({name:'CAM '+n,ip:'',user:'admin',pass:'admin'});
+  draftCameras.push({name:'CAM '+n,ip:'',user:'admin',pass:'admin',protocol:'smtav'});
   renderCfgRows();
 }
 function removeCam(){
@@ -1032,7 +1212,9 @@ loadTheme();
 loadCtrl();
 loadSpeeds();
 loadWakeLock();
+loadVideoPreview();
 renderCams();
+applyCameraMode();
 renderPresets();
 bindBtns();
 window._bindJoy();

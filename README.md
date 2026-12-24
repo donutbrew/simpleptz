@@ -34,7 +34,11 @@ python ./app.py
 Then point your iPad or other device to that web address. I'd recommend adding it you add it to your home screen 
 (create a web app).
 
-Tap **⚙** to configure camera names, IP addresses, and credentials. Tap **☀/🌙** to toggle light/dark mode.
+Tap **⚙** to configure camera names, IP addresses, credentials, camera protocol, and video preview. Tap **☀/🌙** to toggle light/dark mode.
+
+### Video preview
+
+Enable **Video preview** in Settings to show the HiSilicon Y03-W stream beside the PTZ controls. The local server transcodes the camera's RTP/H.264 `/livestream/11` feed to browser-compatible MJPEG. FFmpeg must be available on the server machine.
 
 ### Selecting a camera
 
@@ -107,7 +111,12 @@ The following are saved to localStorage:
 
 ## Camera Compatibility
 
-Built for SMTAV PTZ cameras using the HTTP CGI API. Works with any camera that supports the SMTAV CGI command set. Default credentials are `admin` / `admin`.
+Camera protocol is configurable per camera in Settings. Existing and newly added cameras default to SMTAV. Supported protocols:
+
+- **SMTAV**: pan, tilt, zoom, focus, presets, and home using the SMTAV CGI API. Default credentials are `admin` / `admin`.
+- **HiSilicon**: JAIOT Y03-W-style pan, tilt, diagonal, zoom, focus, and stop commands using `/cgi-bin/hi3510/ptzctrl.cgi`. Enter credentials as `admin:` for a blank password. Pan, tilt, and zoom speed sliders are applied to supported HiSilicon actions.
+
+The HiSilicon profile does not yet have a confirmed preset or home API.
 
 ## Network Requirements
 
