@@ -114,9 +114,9 @@ The following are saved to localStorage:
 Camera protocol is configurable per camera in Settings. Existing and newly added cameras default to SMTAV. Supported protocols:
 
 - **SMTAV**: pan, tilt, zoom, focus, presets, and home using the SMTAV CGI API. Default credentials are `admin` / `admin`.
-- **HiSilicon**: JAIOT Y03-W-style pan, tilt, diagonal, and stop commands using `/cgi-bin/hi3510/ptzctrl.cgi`. Enter credentials as `admin:` for a blank password.
+- **HiSilicon**: JAIOT Y03-W-style pan, tilt, diagonal, zoom, focus, and stop commands using `/cgi-bin/hi3510/ptzctrl.cgi`. Enter credentials as `admin:` for a blank password. Pan, tilt, and zoom speed sliders are applied to supported HiSilicon actions.
 
-The HiSilicon profile currently supports movement and stop only; zoom, focus, presets, and home require a protocol-specific API extension.
+The HiSilicon profile does not yet have a confirmed preset or home API.
 
 ## Network Requirements
 

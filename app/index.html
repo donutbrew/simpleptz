@@ -298,6 +298,9 @@ header {
   align-self: start;
 }
 .speed-title { font-family: var(--mono); font-size: 9px; letter-spacing: 2px; color: var(--dim); text-transform: uppercase; }
+.speed-fixed { display: none; font-family: var(--mono); font-size: 10px; color: var(--dim); line-height: 1.5; }
+.speed-fixed.visible { display: block; }
+.speed-panel.fixed .speed-row { display: none; }
 .speed-row { display: flex; align-items: center; gap: 8px; }
 .speed-row label { font-family: var(--mono); font-size: 10px; color: var(--dim); width: 28px; text-transform: uppercase; }
 .speed-val   { font-family: var(--mono); font-size: 14px; color: var(--accent); width: 22px; text-align: right; }
@@ -606,8 +609,9 @@ input[type=range]::-webkit-slider-thumb {
     </div>
 
     <!-- Speed -->
-    <div class="speed-panel">
+    <div class="speed-panel" id="speedPanel">
       <div class="speed-title">Speed</div>
+      <div class="speed-fixed" id="speedFixed">Camera-controlled</div>
       <div class="speed-row">
         <label>PAN</label>
         <input type="range" id="panSpeed" min="1" max="24" value="8"
@@ -806,6 +810,21 @@ function loadVideoPreview() {
   applyVideoPreview();
 }
 
+function applyCameraMode() {
+  var c=cameras[selectedCam];
+  var hisilicon=!!(c&&c.protocol==='hisilicon');
+  var fixed=hisilicon;
+  document.getElementById('speedPanel').classList.toggle('fixed',fixed);
+  document.getElementById('speedFixed').classList.toggle('visible',fixed);
+  document.querySelector('.presets-wrap').style.display=hisilicon?'none':'';
+  document.querySelectorAll('[data-dir="home"]').forEach(function(b){ b.style.display=hisilicon?'none':''; });
+}
+function applyCameraSpeedMode() {
+  var c=cameras[selectedCam];
+  var fixed=!!(c&&c.protocol==='hisilicon');
+  document.getElementById('speedPanel').classList.toggle('fixed',fixed);
+  document.getElementById('speedFixed').classList.toggle('visible',fixed);
+}
 function renderCams() {
   var el = document.getElementById('camSelector');
   el.innerHTML = '';
@@ -817,7 +836,7 @@ function renderCams() {
       '<div class="cam-name">'+ esc(c.name) +'</div>'+
       '<div class="cam-ip">'  + esc(c.ip)   +'</div>'+
       '<div class="cam-dot'   + (camStatus[i]?' '+camStatus[i]:'') +'" id="dot-'+i+'"></div>';
-    b.onclick = function() { selectedCam=i; renderCams(); applyVideoPreview(); };
+    b.onclick = function() { selectedCam=i; renderCams(); applyVideoPreview(); applyCameraMode(); };
     el.appendChild(b);
   });
 }
@@ -845,6 +864,10 @@ function applyPresetMode(m, save) {
 }
 function setPresetMode(m) { applyPresetMode(m); }
 function handlePreset(n) {
+  if(cameras[selectedCam]&&cameras[selectedCam].protocol==='hisilicon'){
+    showToast('Presets unsupported','err');
+    return;
+  }
   sendPTZ('/cgi-bin/ptzctrl.cgi?ptzcmd&'+(presetMode==='call'?'poscall':'posset')+'&'+n);
   showToast(presetMode==='set'?'Preset '+n+' saved':'Preset '+n, 'ok');
 }
@@ -860,16 +883,18 @@ function sendPTZ(path) {
     var action=match[1];
     var parts=path.split('&');
 
-    if(action==='ptzstop') {
+    if(action==='ptzstop'||action==='zoomstop'||action==='focusstop') {
       path='/cgi-bin/hi3510/ptzctrl.cgi?-step=0&-speed=1&-act=stop';
     } else if(action==='leftup'||action==='rightup'||action==='leftdown'||action==='rightdown') {
-      var horizontal=action.indexOf('left')===0?'left':'right';
-      var vertical=action.indexOf('up')>0?'up':'down';
-      sendPTZ('/cgi-bin/ptzctrl.cgi?ptzcmd&'+horizontal+'&1&1');
-      sendPTZ('/cgi-bin/ptzctrl.cgi?ptzcmd&'+vertical+'&1&1');
       return;
-    } else if(action==='left'||action==='right'||action==='up'||action==='down') {
-      path='/cgi-bin/hi3510/ptzctrl.cgi?-step=1&-speed=1&-act='+encodeURIComponent(action);
+    } else if(action==='left'||action==='right') {
+      path='/cgi-bin/hi3510/ptzctrl.cgi?-step=1&-speed='+encodeURIComponent(parts[2]||getPan())+'&-act='+encodeURIComponent(action);
+    } else if(action==='up'||action==='down') {
+      path='/cgi-bin/hi3510/ptzctrl.cgi?-step=1&-speed='+encodeURIComponent(parts[3]||getTilt())+'&-act='+encodeURIComponent(action);
+    } else if(action==='zoomin'||action==='zoomout') {
+      path='/cgi-bin/hi3510/ptzctrl.cgi?-step=1&-speed='+encodeURIComponent(parts[2]||getZoom())+'&-act='+encodeURIComponent(action);
+    } else if(action==='focusin'||action==='focusout') {
+      path='/cgi-bin/hi3510/ptzctrl.cgi?-step=1&-speed='+encodeURIComponent(parts[2]||getZoom())+'&-act='+encodeURIComponent(action);
     } else {
       return;
     }
@@ -889,18 +914,41 @@ function sendPTZ(path) {
     }).catch(function(){});
   });
 }
-function sendHome() { sendPTZ('/cgi-bin/ptzctrl.cgi?ptzcmd&home'); showToast('Home','ok'); }
+function sendHome() {
+  if(cameras[selectedCam]&&cameras[selectedCam].protocol==='hisilicon'){
+    showToast('Home unsupported','err');
+    return;
+  }
+  sendPTZ('/cgi-bin/ptzctrl.cgi?ptzcmd&home'); showToast('Home','ok');
+}
 
 // ── Move buttons ───────────────────────────────────────────────────
+var diagonalTimer=null;
 function startMove(btn) {
   btn.classList.add('pressed');
   var a=btn.dataset.cs, t=btn.dataset.type;
-  if      (t==='zoom')  sendPTZ('/cgi-bin/ptzctrl.cgi?ptzcmd&'+a+'&'+getZoom());
-  else if (t==='focus') sendPTZ('/cgi-bin/ptzctrl.cgi?ptzcmd&'+a+'&'+getZoom());
-  else                  sendPTZ('/cgi-bin/ptzctrl.cgi?ptzcmd&'+a+'&'+getPan()+'&'+getTilt());
+  var c=cameras[selectedCam];
+  if(c&&c.protocol==='hisilicon'&&!t&&(a==='leftup'||a==='rightup'||a==='leftdown'||a==='rightdown')){
+    clearInterval(diagonalTimer);
+    var horizontal=a.indexOf('left')===0?'left':'right';
+    var vertical=a.indexOf('up')>0?'up':'down';
+    var phase=0;
+    sendPTZ('/cgi-bin/ptzctrl.cgi?ptzcmd&'+horizontal+'&'+getPan()+'&'+getTilt());
+    diagonalTimer=setInterval(function(){
+      phase=phase?0:1;
+      sendPTZ('/cgi-bin/ptzctrl.cgi?ptzcmd&'+(phase?vertical:horizontal)+'&'+getPan()+'&'+getTilt());
+    },120);
+  }else if(t==='zoom'){
+    sendPTZ('/cgi-bin/ptzctrl.cgi?ptzcmd&'+a+'&'+getZoom());
+  }else if(t==='focus'){
+    sendPTZ('/cgi-bin/ptzctrl.cgi?ptzcmd&'+a+'&'+getZoom());
+  }else{
+    sendPTZ('/cgi-bin/ptzctrl.cgi?ptzcmd&'+a+'&'+getPan()+'&'+getTilt());
+  }
 }
 function stopMove(btn) {
   btn.classList.remove('pressed');
+  clearInterval(diagonalTimer); diagonalTimer=null;
   if (!btn.dataset.cx) return;
   if      (btn.dataset.type==='zoom')  sendPTZ('/cgi-bin/ptzctrl.cgi?ptzcmd&zoomstop');
   else if (btn.dataset.type==='focus') sendPTZ('/cgi-bin/ptzctrl.cgi?ptzcmd&focusstop');
@@ -1166,6 +1214,7 @@ loadSpeeds();
 loadWakeLock();
 loadVideoPreview();
 renderCams();
+applyCameraMode();
 renderPresets();
 bindBtns();
 window._bindJoy();
