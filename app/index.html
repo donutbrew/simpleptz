@@ -457,11 +457,18 @@ input[type=range]::-webkit-slider-thumb {
 }
 
 /* ── Responsive ── */
-@media (max-width: 520px) {
+@media (max-width: 700px) {
+  .app { padding: 8px; gap: 8px; }
   .dpad  { grid-template-columns: 64px 64px 64px; grid-template-rows: 64px 64px 64px; }
   .dpad.d8 { grid-template-columns: 64px 64px 64px; grid-template-rows: 64px 64px 64px; }
-  .two-col { grid-template-columns: 216px 1fr; }
-  .pt-wrap, .zf-wrap { width: 216px; }
+  .two-col { grid-template-columns: minmax(0, 1fr); }
+  #row1 .preview-panel { order: -1; }
+  .pt-wrap { width: 216px; justify-self: center; }
+  .zf-wrap { width: 100%; max-width: 360px; justify-self: center; }
+  .speed-panel { width: 100%; }
+  .cam-selector { gap: 4px; }
+  .cam-btn { max-width: none; flex-basis: 64px; }
+  .presets-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); }
   .cfg-hdrs { grid-template-columns: 20px 1fr 1fr 92px 28px; }
   .cfg-hdrs .ch { display: none; }
   .cfg-row  { grid-template-columns: 20px 1fr 1fr 92px 28px; }
