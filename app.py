@@ -1,21 +1,57 @@
 import argparse
 import base64
 import functools
+import hashlib
+import http.client
 import http.server
+import io
 import json
+from pathlib import Path
 import socket
+import ssl
 import subprocess
+import tarfile
 import threading
 import time
 import urllib.error
-import urllib.parse
 import urllib.request
 import webbrowser
 
 
+APP_DIR = Path(__file__).resolve().parent / "app"
+PREVIEW_SAMPLE_SECONDS = 0.75
+PREVIEW_SAMPLE_LIMIT = 4 * 1024 * 1024
+PREVIEW_PACKAGES = {
+    "ffmpeg": ("0.12.15", "1C8Obr4GsN3xw+/1Ww6PFM84wSQAGsdoTuTWPOj2OizsRDLT4CXTaVjPhkw6ARyDus1B9X/L2LiXHqYYsGnRFw=="),
+    "core-mt": ("0.12.10", "atyRTOpa58bLCIgd6GXBZAXWyWD3AUoQyzxqjvGhp9MuSzdILtOTI62ffLswBsCnLq15lQ8IETHUpm1oe4V9FQ=="),
+}
+
+
+def install_preview():
+    for package, (version, integrity) in PREVIEW_PACKAGES.items():
+        url = f"https://registry.npmjs.org/@ffmpeg/{package}/-/{package}-{version}.tgz"
+        print(f"Downloading @ffmpeg/{package}@{version}...")
+        with urllib.request.urlopen(url, timeout=30) as response:
+            archive_bytes = response.read()
+        digest = base64.b64encode(hashlib.sha512(archive_bytes).digest()).decode("ascii")
+        if digest != integrity:
+            raise ValueError(f"Integrity check failed for @ffmpeg/{package}")
+        destination = APP_DIR / "vendor" / package
+        destination.mkdir(parents=True, exist_ok=True)
+        with tarfile.open(fileobj=io.BytesIO(archive_bytes), mode="r:gz") as archive:
+            for member in archive:
+                path = Path(member.name)
+                if member.isfile() and path.parent == Path("package/dist/esm") and path.suffix in {".js", ".wasm"}:
+                    with archive.extractfile(member) as asset:
+                        (destination / path.name).write_bytes(asset.read())
+
+
 def get_ip():
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
-        s.connect(("8.8.8.8", 80))
+        try:
+            s.connect(("8.8.8.8", 80))
+        except OSError:
+            return None
         return s.getsockname()[0]
 
 
@@ -44,81 +80,67 @@ def launch_edge_app(url: str):
 
 
 class PTZHandler(http.server.SimpleHTTPRequestHandler):
-    def do_GET(self):
-        parsed = urllib.parse.urlparse(self.path)
-        if parsed.path != "/preview":
-            super().do_GET()
-            return
+    extensions_map = {**http.server.SimpleHTTPRequestHandler.extensions_map, ".wasm": "application/wasm"}
 
-        params = urllib.parse.parse_qs(parsed.query)
-        ip = params.get("ip", [""])[0].strip()
-        user = params.get("user", ["admin"])[0]
-        password = params.get("pass", [""])[0]
-        if not ip:
-            self.send_error(400, "Missing camera IP")
-            return
+    def end_headers(self):
+        self.send_header("Cross-Origin-Opener-Policy", "same-origin")
+        self.send_header("Cross-Origin-Embedder-Policy", "require-corp")
+        super().end_headers()
 
-        credentials = base64.b64encode(f"{user}:{password}".encode("utf-8")).decode("ascii")
-        command = [
-            "ffmpeg", "-hide_banner", "-loglevel", "error",
-            "-fflags", "nobuffer", "-timeout", "5000000",
-            "-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "5",
-            "-headers", f"Authorization: Basic {credentials}\r\n",
-            "-i", f"http://{ip}/livestream/11",
-            "-an", "-sn", "-vf", "scale=640:-2", "-r", "15", "-q:v", "5",
-            "-f", "mjpeg", "pipe:1",
-        ]
+    def preview_stream(self):
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+            if not 0 < length <= 4096:
+                raise ValueError
+            settings = json.loads(self.rfile.read(length))
+            host = settings["ip"].strip()
+            if not host or any(char in host for char in "/\\@?#") or any(char.isspace() for char in host):
+                raise ValueError
+            credentials = base64.b64encode(
+                f"{settings.get('user', 'admin')}:{settings.get('pass', '')}".encode("utf-8")
+            ).decode("ascii")
+            request = urllib.request.Request(
+                f"http://{host}/livestream/11",
+                headers={"Authorization": f"Basic {credentials}"},
+            )
+        except (ValueError, KeyError, TypeError, AttributeError):
+            self.send_error(400, "Invalid camera request")
+            return
 
         try:
-            subprocess.Popen(["ffmpeg", "-version"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).wait(timeout=2)
-        except FileNotFoundError:
-            self.send_error(500, "FFmpeg is required for video preview")
+            stream = urllib.request.urlopen(request, timeout=5)
+        except (OSError, http.client.HTTPException):
+            self.send_error(502, "Camera stream unavailable")
             return
 
-        self.send_response(200)
-        self.send_header("Content-Type", "multipart/x-mixed-replace; boundary=frame")
-        self.send_header("Cache-Control", "no-store")
-        self.end_headers()
-
-        process = None
-        try:
-            while True:
-                try:
-                    process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
-                except OSError:
-                    break
-
-                buffer = b""
-                try:
-                    while process.poll() is None:
-                        chunk = process.stdout.read(4096)
-                        if not chunk:
-                            break
-                        buffer += chunk
-                        while True:
-                            start = buffer.find(b"\xff\xd8")
-                            end = buffer.find(b"\xff\xd9", start + 2)
-                            if start < 0 or end < 0:
-                                break
-                            frame = buffer[start:end + 2]
-                            buffer = buffer[end + 2:]
-                            self.wfile.write(b"--frame\r\nContent-Type: image/jpeg\r\nContent-Length: " + str(len(frame)).encode("ascii") + b"\r\n\r\n")
-                            self.wfile.write(frame + b"\r\n")
-                            self.wfile.flush()
-                except (BrokenPipeError, ConnectionResetError):
-                    break
-
-                process.wait()
-                time.sleep(2)
-        finally:
-            if process is not None and process.poll() is None:
-                process.terminate()
-                try:
-                    process.wait(timeout=2)
-                except subprocess.TimeoutExpired:
-                    process.kill()
+        with stream:
+            try:
+                self.connection.settimeout(5)
+                self.send_response(200)
+                self.send_header("Content-Type", "application/octet-stream")
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.send_header("Cache-Control", "no-store, no-transform")
+                self.end_headers()
+                sample = bytearray()
+                deadline = time.monotonic() + PREVIEW_SAMPLE_SECONDS
+                while True:
+                    chunk = stream.read1(min(65536, PREVIEW_SAMPLE_LIMIT - len(sample)))
+                    sample.extend(chunk)
+                    if not chunk or len(sample) == PREVIEW_SAMPLE_LIMIT or time.monotonic() >= deadline:
+                        if sample:
+                            self.wfile.write(len(sample).to_bytes(4, "big"))
+                            self.wfile.write(sample)
+                            sample.clear()
+                        deadline = time.monotonic() + PREVIEW_SAMPLE_SECONDS
+                    if not chunk:
+                        break
+            except (OSError, http.client.HTTPException):
+                pass
 
     def do_POST(self):
+        if self.path == "/preview":
+            self.preview_stream()
+            return
         if self.path != "/ptz":
             self.send_error(404)
             return
@@ -164,13 +186,31 @@ class PTZHandler(http.server.SimpleHTTPRequestHandler):
 
 parser = argparse.ArgumentParser()
 parser.add_argument("--server", action="store_true", help="Only start server.")
+parser.add_argument("--install-preview", action="store_true", help="Download and verify the browser preview assets, then exit.")
+parser.add_argument("--cert", help="Trusted HTTPS certificate for LAN access.")
+parser.add_argument("--key", help="Private key for the HTTPS certificate.")
 args = parser.parse_args()
 
-url = f"http://{get_ip()}:8080"
-handler = functools.partial(PTZHandler, directory="app")
+if args.install_preview:
+    install_preview()
+    parser.exit(message="Browser preview assets installed.\n")
+if bool(args.cert) != bool(args.key):
+    parser.error("--cert and --key must be supplied together")
+
+scheme = "https" if args.cert else "http"
+lan_ip = get_ip()
+lan_url = f"{scheme}://{lan_ip}:8080" if lan_ip else None
+url = lan_url if args.cert and lan_url else f"{scheme}://localhost:8080"
+handler = functools.partial(PTZHandler, directory=APP_DIR)
 httpd = http.server.ThreadingHTTPServer(("0.0.0.0", 8080), handler)
+if args.cert:
+    tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    tls.load_cert_chain(args.cert, args.key)
+    httpd.socket = tls.wrap_socket(httpd.socket, server_side=True)
 
 print(f"Open SimplePTZ by pointing your browser to \033[1m{url}\033[0m")
+if lan_url and url != lan_url:
+    print(f"LAN controls without video preview: {lan_url}")
 print("Press Ctrl+C to stop.")
 
 if args.server:
