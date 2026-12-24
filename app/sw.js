@@ -3,11 +3,13 @@
 // Bump CACHE_VERSION to force a cache refresh after updates.
 
 const CACHE_PREFIX  = 'simpleptz-';
-const CACHE_VERSION = 'simpleptz-v14';
+const CACHE_VERSION = 'simpleptz-v21';
 
 const PRECACHE = [
   './',
   './index.html',
+  './manifest.json',
+  './preview.js?v=21',
 ];
 
 // Install: cache all app shell files
@@ -40,20 +42,28 @@ self.addEventListener('activate', event => {
 self.addEventListener('fetch', event => {
   const { request } = event;
 
-  // Only handle same-origin requests — let camera CGI calls pass through untouched
-  if (!request.url.startsWith(self.location.origin)) return;
+  // Leave camera requests and all mutations on the network.
+  const url = new URL(request.url);
+  if (request.method !== 'GET' || url.origin !== self.location.origin ||
+      !url.href.startsWith(self.registration.scope) ||
+      ['preview', 'ptz'].some(path => url.pathname === new URL(path, self.registration.scope).pathname)) return;
 
   if (request.mode === 'navigate') {
     // Network-first for page navigations
     event.respondWith(
       fetch(request)
         .then(response => {
-          // Cache the fresh copy
-          const clone = response.clone();
-          caches.open(CACHE_VERSION).then(cache => cache.put(request, clone));
+          // Cache the original response including its isolation headers.
+          if (response.ok) {
+            const clone = response.clone();
+            event.waitUntil(caches.open(CACHE_VERSION).then(cache => cache.put(request, clone)).catch(() => {}));
+          }
           return response;
         })
-        .catch(() => caches.match(request).then(r => r || caches.match('./')))
+        .catch(async () => {
+          const cache = await caches.open(CACHE_VERSION);
+          return (await cache.match(request)) || (await cache.match('./')) || Response.error();
+        })
     );
   } else {
     // Cache-first for all other assets (fonts, scripts, etc.)
@@ -61,8 +71,10 @@ self.addEventListener('fetch', event => {
       caches.match(request).then(cached => {
         if (cached) return cached;
         return fetch(request).then(response => {
-          const clone = response.clone();
-          caches.open(CACHE_VERSION).then(cache => cache.put(request, clone));
+          if (response.ok && response.status !== 206) {
+            const clone = response.clone();
+            event.waitUntil(caches.open(CACHE_VERSION).then(cache => cache.put(request, clone)).catch(() => {}));
+          }
           return response;
         });
       })

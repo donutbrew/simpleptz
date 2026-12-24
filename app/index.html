@@ -141,13 +141,18 @@ header {
 .preview-panel {
   display: none; width: 100%; min-width: 0; aspect-ratio: 16/9;
   background: #080a0c; border: 1px solid var(--border); border-radius: 8px;
-  overflow: hidden; align-items: center; justify-content: center;
+  overflow: hidden; align-items: center; justify-content: center; position: relative;
 }
 .preview-panel.visible { display: flex; }
-.preview-panel img { width: 100%; height: 100%; object-fit: contain; }
+.preview-panel :is(video, canvas) { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.preview-panel video { opacity: 0; pointer-events: none; }
 .preview-placeholder {
   font-family: var(--mono); font-size: 10px; letter-spacing: 1px; color: var(--dim);
   text-transform: uppercase;
+}
+.preview-panel .preview-current ~ .preview-placeholder {
+  position: absolute; bottom: 8px; left: 8px; right: 8px;
+  padding: 4px 6px; text-align: center; background: #080a0c; color: #fff;
 }
 
 /* ── Pan/Tilt section ── */
@@ -580,8 +585,8 @@ input[type=range]::-webkit-slider-thumb {
     </div>
 
     <div class="preview-panel" id="videoPreview">
-      <div class="preview-placeholder" id="previewPlaceholder">Preview off</div>
-      <img id="previewImage" alt="Camera preview" onerror="retryPreview()" hidden>
+      <video id="previewVideo" aria-label="Camera preview" autoplay muted playsinline hidden></video>
+      <div class="preview-placeholder" id="previewPlaceholder" role="status">Preview off</div>
     </div>
 
   </div>
@@ -766,40 +771,39 @@ function getTilt() { return document.getElementById('tiltSpeed').value; }
 function getZoom() { return document.getElementById('zoomSpeed').value; }
 
 // ── Camera selector ────────────────────────────────────────────────
-function previewUrl(c) {
-  if(!c||c.protocol!=='hisilicon'||!c.ip) return '';
-  var params=new URLSearchParams({ip:c.ip,user:c.user||'admin',pass:c.pass||''});
-  return '/preview?'+params.toString();
-}
+var previewSession=null;
 function applyVideoPreview() {
   var enabled=localStorage.getItem('ptz_preview')==='1';
   var panel=document.getElementById('videoPreview');
-  var image=document.getElementById('previewImage');
+  var video=document.getElementById('previewVideo');
   var placeholder=document.getElementById('previewPlaceholder');
   var c=cameras[selectedCam];
   panel.classList.toggle('visible', enabled);
-  if(enabled&&c&&c.protocol==='hisilicon'){
-    var url=previewUrl(c);
-    if(image.getAttribute('src')!==url) image.setAttribute('src',url);
-    image.hidden=false;
-    placeholder.hidden=true;
-  }else{
-    image.hidden=true;
-    image.removeAttribute('src');
-    placeholder.hidden=false;
-    placeholder.textContent=c&&c.protocol!=='hisilicon'?'Preview requires HiSilicon':'Preview off';
+  if(previewSession) previewSession.abort();
+  previewSession=null;
+  video.hidden=true;
+  video.removeAttribute('src');
+  video.load();
+  placeholder.hidden=false;
+  if(!enabled||!c||c.protocol!=='hisilicon'||!c.ip){
+    placeholder.textContent=!enabled?'Preview off':c&&c.protocol!=='hisilicon'?'Preview requires HiSilicon':'Camera address required';
+    return;
   }
-}
-var previewRetryTimer=null;
-function retryPreview() {
-  var c=cameras[selectedCam];
-  if(localStorage.getItem('ptz_preview')!=='1'||!c||c.protocol!=='hisilicon') return;
-  clearTimeout(previewRetryTimer);
-  previewRetryTimer=setTimeout(function(){
-    var image=document.getElementById('previewImage');
-    var url=previewUrl(c)+'&retry='+Date.now();
-    image.setAttribute('src',url);
-  },3000);
+  if(!window.crossOriginIsolated||typeof SharedArrayBuffer==='undefined'){
+    placeholder.textContent='Video preview requires HTTPS or localhost with cross-origin isolation';
+    return;
+  }
+  var session=new AbortController();
+  previewSession=session;
+  placeholder.textContent='Loading video preview...';
+  previewCacheReady.then(function(){
+    if(!session.signal.aborted) return import('./preview.js?v=21');
+  }).then(function(module){
+    if(module) return module.runPreview(c,video,placeholder,session.signal);
+  }).catch(function(error){
+    if(session.signal.aborted) return;
+    placeholder.textContent=error.message||'Could not load video preview';
+  });
 }
 function setVideoPreview(on) {
   localStorage.setItem('ptz_preview',on?'1':'0');
@@ -1048,7 +1052,7 @@ function pingCam(i){
   var c=cameras[i]; if(!c||!c.ip) return;
   if(c.protocol==='hisilicon'){
     fetch('/ptz',{method:'POST',headers:{'Content-Type':'application/json'},cache:'no-store',
-      body:JSON.stringify({ip:c.ip,path:'/cgi-bin/hi3510/ptzctrl.cgi?-step=0&-speed=1&-act=stop',user:c.user||'admin',pass:c.pass||''})
+      body:JSON.stringify({ip:c.ip,path:'/cgi-bin/hi3510/param.cgi?cmd=getvencattr',user:c.user||'admin',pass:c.pass||''})
     }).then(function(response){return response.json();})
       .then(function(result){setDot(i,result.ok?'online':'offline');})
       .catch(function(){setDot(i,'offline');});
@@ -1135,6 +1139,7 @@ function saveSettings(){
   cameras=draftCameras;
   if(selectedCam>=cameras.length) selectedCam=cameras.length-1;
   saveCameras(); renderCams(); closeSettings();
+  applyVideoPreview();
   showToast('Settings saved','ok');
   pingAll();
 }
@@ -1199,12 +1204,24 @@ document.addEventListener('visibilitychange', function() {
 });
 
 // ── Service Worker ─────────────────────────────────────────────────
+var previewCacheReady=Promise.resolve();
 if('serviceWorker' in navigator){
-  window.addEventListener('load',function(){
-    navigator.serviceWorker.register('sw.js').catch(function(e){
-      console.log('SW failed:',e);
-    });
+  var registration=navigator.serviceWorker.register('sw.js').catch(function(e){
+    console.log('SW failed:',e);
+    return null;
   });
+  if(!navigator.serviceWorker.controller){
+    previewCacheReady=new Promise(function(resolve){
+      function finish(){
+        clearTimeout(timer);
+        navigator.serviceWorker.removeEventListener('controllerchange',finish);
+        resolve();
+      }
+      var timer=setTimeout(finish,3000);
+      navigator.serviceWorker.addEventListener('controllerchange',finish);
+      registration.then(function(result){ if(!result) finish(); });
+    });
+  }
 }
 
 // ── Init ───────────────────────────────────────────────────────────

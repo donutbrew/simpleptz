@@ -38,7 +38,15 @@ Tap **⚙** to configure camera names, IP addresses, credentials, camera protoco
 
 ### Video preview
 
-Enable **Video preview** in Settings to show the HiSilicon Y03-W stream beside the PTZ controls. The local server transcodes the camera's RTP/H.264 `/livestream/11` feed to browser-compatible MJPEG. FFmpeg must be available on the server machine.
+Video preview uses multithreaded FFmpeg.wasm in the browser. The Python server keeps one connection to the HiSilicon camera's `/livestream/11` HTTP endpoint and relays short samples without native FFmpeg. The preview plays muted clips and can lag or pause between samples. If the feed drops, the last clip stays visible with a reconnecting label until playback resumes.
+
+1. Run `python app.py --install-preview` once to download and verify the browser assets.
+2. Run `python app.py --server` and open `http://localhost:8080` on the server computer.
+3. Select a HiSilicon camera and enable **Video preview** in Settings.
+
+For iPad or other LAN clients, start `python app.py --server --cert /path/to/cert.pem --key /path/to/key.pem` and open the HTTPS address covered by the certificate. The client must trust the certificate. Plain HTTP to a LAN IP can still be used for PTZ controls, but cannot enable the shared memory required by the preview. GitHub Pages does not provide the camera relay.
+
+The PWA caches the WASM assets after the first load, so internet access is not required afterward. The Python relay and camera must still be reachable on the local network for live video.
 
 ### Selecting a camera
 
@@ -93,7 +101,7 @@ All settings are stored in your browser's `localStorage` — a small key-value s
 
 - **Settings survive closing the tab, restarting Safari, and rebooting your iPad.** They are not session-only.
 - **Settings are per-browser and per-origin.** If you open the app in a different browser or from a different URL, it will start with the defaults. Always open from the same bookmarked URL to keep settings consistent.
-- **Nothing is sent to any server.** Camera IPs, names, and credentials live only in your browser on your device.
+- **Settings are stored in your browser.** When using the local Python server, the browser sends the camera address and credentials to that server for relay requests. Do not expose the server to the public internet.
 - **Clearing Safari's website data will erase settings.** Go to Settings → Safari → Advanced → Website Data if you ever need to reset to defaults.
 
 The following are saved to localStorage:
