@@ -2,6 +2,8 @@
 //  SimplePTZApp.swift
 //  SimplePTZ
 //
+//  Created by Clint Paden on 12/24/26.
+//
 
 import SwiftUI
 
@@ -10,7 +12,6 @@ struct SimplePTZApp: App {
     var body: some Scene {
         WindowGroup {
             ContentView()
-                .preferredColorScheme(.dark)
         }
     }
 }
