@@ -1,0 +1,31 @@
+{
+  "name": "simpleptz",
+  "version": "1.0.0",
+  "description": "A browser-based PTZ camera controller for SMTAV IP cameras, optimized for iPad use during live streaming. No app install required — just open a URL in Safari.",
+  "main": "index.js",
+  "scripts": {
+    "build": "node esbuild.config.js",
+    "build:prod": "NODE_ENV=production node esbuild.config.js",
+    "dev": "npm run build && python app.py",
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/donutbrew/simpleptz.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "module",
+  "bugs": {
+    "url": "https://github.com/donutbrew/simpleptz/issues"
+  },
+  "homepage": "https://github.com/donutbrew/simpleptz#readme",
+  "devDependencies": {
+    "@ffmpeg/ffmpeg": "^0.13.0",
+    "esbuild": "^0.28.2"
+  },
+  "dependencies": {
+    "@ffmpeg/util": "^0.13.0"
+  }
+}

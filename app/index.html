@@ -476,6 +476,38 @@ input[type=range]::-webkit-slider-thumb {
   .cfg-hdrs .ch { display: none; }
   .cfg-row  { grid-template-columns: 20px 1fr 1fr 92px 28px; }
   .cfg-row  .ci { display: none; }
+  
+  /* Mobile modal: stack config inputs vertically */
+  .modal {
+    max-width: 95vw;
+    max-height: 90vh;
+    padding: 16px;
+  }
+  .cfg-hdrs,
+  .cfg-row {
+    grid-template-columns: 1fr !important;
+    gap: 4px;
+  }
+  .cfg-hdrs span,
+  .cfg-row .cfg-num {
+    display: none;
+  }
+  .cfg-row .cfg-in,
+  .cfg-row .cfg-select,
+  .cfg-row .del-btn {
+    display: block;
+    width: 100%;
+    margin-bottom: 2px;
+  }
+  .cfg-row .del-btn {
+    width: auto;
+    margin-top: 4px;
+    padding: 8px 12px;
+  }
+  /* Show credentials field on mobile */
+  .cfg-row .ci {
+    display: block !important;
+  }
 }
 </style>
 </head>
@@ -1221,5 +1253,10 @@ window._bindJoy();
 pingAll();
 setInterval(pingAll, 10000);
 </script>
+
+<!-- FFmpeg.wasm - ESM bundle with FFmpeg embedded -->
+<script type="module" src="ffmpeg-preview.bundle.js"></script>
+<script type="module" src="ffmpeg-integration.js"></script>
+
 </body>
 </html>
