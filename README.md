@@ -1,194 +1,193 @@
-# 🍩 Simple PTZ
+# SimplePTZ iOS
 
-A browser-based PTZ camera controller for SMTAV IP cameras, optimized for iPad use during live streaming. No app install required — just open a URL in Safari.
+Native iOS app for RTSP camera control — direct connection, no server required.
+
+## Overview
+
+SimplePTZ iOS is a Swift/SwiftUI application that connects directly to PTZ cameras via RTSP protocol. All video decoding happens on-device using iOS hardware acceleration.
+
+**Supported:** JAIOT Y03-W (HiSilicon chipset) or any camera with RTSP streaming.
 
 ## Features
 
-- Control any number of cameras from a single screen (default: 4)
-- Three pan/tilt control modes: 4-way D-pad, 8-way D-pad, or joystick
-- Zoom and manual focus with hold-to-move buttons
-- Independent speed controls for pan (1–24), tilt (1–20), and zoom (1–7)
-- 12 preset positions per camera — save and recall with one tap
-- User-definable camera names displayed large on each camera button
-- Per-camera online/offline indicator — pings cameras every 10 seconds
-- Light and dark mode toggle
-- All settings and preferences saved automatically in the browser
-- Camera commands stay entirely on your local network
-- Works as a PWA — installable to iPad Home Screen for offline use
+- ✅ **Direct RTSP Connection** — No server transcoding needed
+- ✅ **Live H.264 Video** — Hardware-accelerated decoding
+- ✅ **Pan/Tilt/Zoom Controls** — 8-way directional control + zoom slider
+- ✅ **Focus Adjustment** — Manual focus slider
+- ✅ **Camera Settings** — Persistent IP/username/password config
+- ✅ **Dark Mode UI** — Native iOS design
+- ✅ **Local Network Only** — All communication stays on LAN
 
-## Usage
+## Quick Start
 
-Open the GitHub Pages URL on your iPad and bookmark it:
+### Prerequisites
+- Xcode 14+ (with iOS 14+ SDK)
+- CocoaPods
+- Mac with Command Line Tools
 
-```
-https://donutbrew.github.io/simpleptz/
-```
-**IMPORTANT** most browsers will not allow you to load this as an https page and then access insecure http
-endpoints (such as a PTZ camera http server). You can avoid this by running the app locally on a PC. 
+### Setup
 
-You can serve it locally by running:
-```
-python ./app.py
+1. **Create Xcode Project**
+   ```bash
+   cd /path/to/simpleptz
+   ```
+   - In Xcode: File → New → Project → iOS App
+   - Product Name: `SimplePTZ`
+   - Language: Swift, Interface: SwiftUI
+   - Save location: `/path/to/simpleptz` (same folder as Podfile)
 
-```
-Then point your iPad or other device to that web address. I'd recommend adding it you add it to your home screen 
-(create a web app).
+2. **Install Dependencies**
+   ```bash
+   pod install
+   ```
+   This installs `ffmpeg-kit-ios` for RTSP support.
 
-Tap **⚙** to configure camera names, IP addresses, credentials, camera protocol, and video preview. Tap **☀/🌙** to toggle light/dark mode.
+3. **Configure Bridging Header**
+   - In Xcode: Project → SimplePTZ target → Build Settings
+   - Search "Bridging Header"
+   - Set to: `SimplePTZ-Bridging-Header.h`
 
-### Video preview
+4. **Add Swift Files to Xcode**
+   - Drag these files into Xcode's Project Navigator:
+     - `SimplePTZApp.swift` (at root level)
+     - `Models/` folder
+     - `Networking/` folder
+     - `Video/` folder
+     - `UI/` folder
+   - Or: File → Add Files to SimplePTZ... and select each folder
 
-Enable **Video preview** in Settings to show the HiSilicon Y03-W stream beside the PTZ controls. The local server transcodes the camera's RTP/H.264 `/livestream/11` feed to browser-compatible MJPEG. FFmpeg must be available on the server machine.
+5. **Build & Run**
+   ```bash
+   open SimplePTZ.xcworkspace
+   # Then: Xcode → Play button (or Cmd+R)
+   ```
 
-### Selecting a camera
+## Camera Configuration
 
-Tap any camera button to make it the active camera. All pan/tilt/zoom/focus commands go to the selected camera. A small dot at the bottom of each button shows online (green) or offline (red) status, updated every 10 seconds.
+Default settings (pre-configured for JAIOT Y03-W):
+- **IP:** `192.168.0.177`
+- **Port:** `554` (RTSP standard)
+- **Username:** `admin`
+- **Password:** (empty — no auth needed)
+- **Stream:** `/livestream/11`
 
-### Pan and tilt
+**To change:** Tap gear icon in app → edit fields → Done
 
-PTZ stands for Pan, Tilt, Zoom:
+Connection string: `rtsp://admin:@192.168.0.177:554/livestream/11`
 
-- **Pan** = left/right (horizontal rotation)
-- **Tilt** = up/down (vertical rotation)
-- **Zoom** = in/out
-
-Use the **4-WAY / 8-WAY / JOY** toggle to switch between control modes. All buttons are hold-to-move — press and hold to move, release to stop.
-
-The **8-way** mode adds diagonal buttons (↖ ↗ ↙ ↘) which send the camera's native diagonal commands (`leftup`, `rightup`, `leftdown`, `rightdown`).
-
-The **joystick** mode lets you drag in any direction. Drag distance from center scales speed proportionally against the current pan/tilt speed slider values. The joystick snaps back to center on release and sends a stop command immediately.
-
-Control mode preference is saved and restored on every load.
-
-### Zoom and focus
-
-Hold **TELE** to zoom in, **WIDE** to zoom out. Hold **NEAR** or **FAR** to adjust focus manually.
-
-> **Note on focus:** Most PTZ cameras default to autofocus on power-up. The NEAR/FAR buttons send manual focus commands but do not automatically switch the camera into manual focus mode first. If the buttons appear to have no effect, the camera may be overriding them with autofocus. A future update will add an AF toggle to handle this properly.
-
-### Speed sliders
-
-Set pan, tilt, and zoom speeds independently. Having separate pan and tilt speeds is useful because:
-- The tilt motor is typically slower than pan (the API reflects this: pan max is 24, tilt max is 20)
-- For live streaming, you may want a faster pan across a stage but a slower tilt when following someone standing up
-- The joystick uses these sliders as maximum speed caps
-
-Speed slider values are saved and restored on every load.
-
-### Presets
-
-In **CALL** mode, tap a preset number to move the camera to that saved position. Switch to **SET** mode to save the current camera position to a preset slot.
-
-Presets are stored on the camera itself, not in the app — they survive power cycles and work from any controller. The app simply sends `poscall` and `posset` commands to the camera's internal memory.
-
-Preset mode (CALL vs SET) is saved and restored on every load.
-
-### HOME
-
-Returns the camera to its configured home position.
-
-## Settings and Persistence
-
-All settings are stored in your browser's `localStorage` — a small key-value store built into every modern browser. This means:
-
-- **Settings survive closing the tab, restarting Safari, and rebooting your iPad.** They are not session-only.
-- **Settings are per-browser and per-origin.** If you open the app in a different browser or from a different URL, it will start with the defaults. Always open from the same bookmarked URL to keep settings consistent.
-- **Nothing is sent to any server.** Camera IPs, names, and credentials live only in your browser on your device.
-- **Clearing Safari's website data will erase settings.** Go to Settings → Safari → Advanced → Website Data if you ever need to reset to defaults.
-
-The following are saved to localStorage:
-
-| Key | What it stores |
-|---|---|
-| `ptz_cameras` | Camera count, names, IPs, credentials |
-| `ptz_theme` | Light or dark mode |
-| `ptz_ctrl_mode` | Active control mode (dpad4 / dpad8 / joy) |
-| `ptz_pan_speed` | Pan speed slider value |
-| `ptz_tilt_speed` | Tilt speed slider value |
-| `ptz_zoom_speed` | Zoom speed slider value |
-| `ptz_preset_mode` | Preset mode (call / set) |
-| `ptz_banner_dismissed` | Whether the PWA install banner has been dismissed |
-
-## Camera Compatibility
-
-Camera protocol is configurable per camera in Settings. Existing and newly added cameras default to SMTAV. Supported protocols:
-
-- **SMTAV**: pan, tilt, zoom, focus, presets, and home using the SMTAV CGI API. Default credentials are `admin` / `admin`.
-- **HiSilicon**: JAIOT Y03-W-style pan, tilt, diagonal, zoom, focus, and stop commands using `/cgi-bin/hi3510/ptzctrl.cgi`. Enter credentials as `admin:` for a blank password. Pan, tilt, and zoom speed sliders are applied to supported HiSilicon actions.
-
-The HiSilicon profile does not yet have a confirmed preset or home API.
-
-## Network Requirements
-
-Your iPad and cameras must be on the same local network. Camera commands are sent directly from Safari to each camera IP — no data leaves your network, and the app works without internet access once loaded.
-
-The app is hosted as a static file (GitHub Pages, Netlify, etc.) — the page itself loads from the internet on first use, but all PTZ commands go directly to local IPs and the Service Worker caches the app for offline use thereafter.
-
-## Offline Use and PWA
-
-Simple PTZ is a Progressive Web App (PWA). Adding it to your iPad Home Screen is strongly recommended if you plan to use it on a local-only network without internet access.
-
-### Why this matters
-
-Safari aggressively suspends and discards background tabs to save memory. If you switch away from the app during a live stream and come back, Safari may have unloaded it and will try to reload — which fails if you're offline. Running it as a Home Screen app gives it its own process, separate from Safari's tab pool, making suspension much less likely.
-
-### Add to Home Screen
-
-1. Open the app URL in Safari
-2. Tap the **Share** button (box-with-arrow icon)
-3. Tap **Add to Home Screen**
-4. Tap **Add**
-
-A prompt appears automatically the first time you open the app on an iOS device. Tap ✕ to dismiss — it won't show again.
-
-### Service Worker cache
-
-The app includes a Service Worker (`sw.js`) that caches itself on first load. After the initial visit:
-
-- The app loads instantly from local cache on every subsequent open
-- It works fully offline — no internet connection needed to load the UI
-- Camera commands still go directly to camera IPs on your local network as normal
-- When you push an update to GitHub, the Service Worker fetches the new version in the background and activates it on next launch
-
-To force a cache refresh after an update, bump `CACHE_VERSION` in `sw.js` (e.g. `simpleptz-v1` → `simpleptz-v2`). The Service Worker only cleans up caches prefixed with `simpleptz-` so it won't affect any other apps sharing the same GitHub Pages origin.
-
-### App icon
-
-The manifest references `icon-192.png` and `icon-512.png` — add these to the `app/` directory. A 512×512 PNG of the donut logo works well. iOS will use it as the Home Screen icon.
-
-## Repo Structure
+## Project Structure
 
 ```
-index.html          # Redirects to app/index.html
-app/
-  index.html        # Main controller UI
-  sw.js             # Service Worker (offline cache)
-  manifest.json     # PWA manifest
-  icon-192.png      # Home Screen icon (192×192)
-  icon-512.png      # Home Screen icon (512×512)
-README.md
+simpleptz/
+├── Podfile                              (Dependencies)
+├── README.md                            (This file)
+├── SimplePTZ-Bridging-Header.h         (C/FFmpeg bridge)
+├── SimplePTZApp.swift                  (Entry point)
+│
+├── Models/
+│   └── CameraSettings.swift            (Config storage)
+│
+├── Networking/
+│   ├── RTSPClient.swift                (RTSP connection)
+│   └── FFmpegManager.swift             (FFmpeg wrapper)
+│
+├── Video/
+│   └── VideoFrameView.swift            (Video display)
+│
+└── UI/
+    ├── ContentView.swift               (Main screen)
+    ├── PTZControlsView.swift           (Pan/Tilt/Zoom)
+    └── SettingsView.swift              (Camera config)
 ```
 
-## API Reference
+## Architecture
 
-Uses the SMTAV HTTP CGI interface — all commands are plain HTTP GET requests:
+### RTSPClient
+- Manages RTSP connection via AVFoundation
+- Reads H.264 frames from camera
+- Handles Basic Auth (username:password)
+- Automatic reconnection on settings change
 
-| Function | URL format |
-|---|---|
-| Pan/Tilt | `GET /cgi-bin/ptzctrl.cgi?ptzcmd&[up\|down\|left\|right]&[pan speed]&[tilt speed]` |
-| Diagonal | `GET /cgi-bin/ptzctrl.cgi?ptzcmd&[leftup\|rightup\|leftdown\|rightdown]&[pan speed]&[tilt speed]` |
-| Stop movement | `GET /cgi-bin/ptzctrl.cgi?ptzcmd&ptzstop&0&0` |
-| Zoom | `GET /cgi-bin/ptzctrl.cgi?ptzcmd&[zoomin\|zoomout\|zoomstop]&[speed]` |
-| Focus | `GET /cgi-bin/ptzctrl.cgi?ptzcmd&[focusin\|focusout\|focusstop]&[speed]` |
-| Focus lock | `GET /cgi-bin/param.cgi?ptzcmd&lock_mfocus` |
-| Autofocus | `GET /cgi-bin/param.cgi?ptzcmd&unlock_mfocus` |
-| Recall preset | `GET /cgi-bin/ptzctrl.cgi?ptzcmd&poscall&[1–12]` |
-| Save preset | `GET /cgi-bin/ptzctrl.cgi?ptzcmd&posset&[1–12]` |
-| Home | `GET /cgi-bin/ptzctrl.cgi?ptzcmd&home` |
-| Device info (used for online ping) | `GET /cgi-bin/param.cgi?get_device_conf` |
+### VideoFrameView
+- Displays video using AVSampleBufferDisplayLayer
+- Hardware H.264 decoding on iOS
+- Real-time frame updates
 
-Full API docs: [smtav.com/blogs/how-to-use-the-camera/http-cgi-control](https://www.smtav.com/blogs/how-to-use-the-camera/http-cgi-control)
+### PTZControlsView
+- Pan/Tilt buttons (8 directions + center stop)
+- Zoom slider (1x–10x)
+- Focus slider (0–100%)
+
+### CameraSettings
+- Persistent storage via UserDefaults
+- Auto-load on app launch
+- Save/reset options
+
+## Implementation Status
+
+- [x] RTSP streaming UI
+- [x] H.264 frame display
+- [x] Pan/Tilt/Zoom UI controls
+- [x] Focus adjustment slider
+- [x] Camera settings persistence
+- [ ] HTTP API for PTZ commands (needs camera API documentation)
+- [ ] Video snapshot capture
+- [ ] Video recording
+
+## Camera API Integration
+
+To implement actual PTZ commands, you'll need your camera's HTTP API documentation. Example integration point in `PTZControlsView.swift`:
+
+```swift
+private func sendCommand(_ command: String, value: Double) {
+    // Replace with your camera's HTTP API endpoint
+    // Example: http://admin:@192.168.0.177/api/ptz?pan=50&tilt=0
+    print("Command: \(command), Value: \(value)")
+}
+```
+
+## Troubleshooting
+
+**"No Stream" / connection fails**
+- Verify camera IP is reachable: `ping 192.168.0.177`
+- Check iPhone is on same network as camera
+- Verify username/password are correct
+- Try restarting both app and camera
+
+**Build errors**
+- Run `pod install` again
+- Clean: Xcode → Product → Clean Build Folder (Cmd+Shift+K)
+- Delete Derived Data: `rm -rf ~/Library/Developer/Xcode/DerivedData/*`
+
+**Video not displaying**
+- Verify RTSP endpoint is correct
+- Confirm camera supports H.264 codec
+- Check camera is powered on and streaming
+
+## Development Notes
+
+### Why Native iOS?
+- RTSP protocol has no browser support (would require server transcoding)
+- Native app can use OS-level RTSP libraries and hardware decoders
+- Direct camera connection on LAN without cloud dependency
+
+### Dependencies
+- **ffmpeg-kit-ios/full** — RTSP client + H.264 decoding
+- **AVFoundation** — Video playback framework (built-in iOS)
+- **SwiftUI** — Modern iOS UI framework (built-in iOS 14+)
+- **Combine** — Reactive state management (built-in iOS 13+)
+
+### Hardware Requirements
+- iOS 14+ (iPhone/iPad)
+- Local network access to camera
+- Same WiFi network as PTZ camera
+
+## References
+- [AVFoundation Documentation](https://developer.apple.com/documentation/avfoundation)
+- [ffmpeg-kit-ios GitHub](https://github.com/tanersener/ffmpeg-kit)
+- [RTSP Protocol RFC 7826](https://tools.ietf.org/html/rfc7826)
+- [SwiftUI Documentation](https://developer.apple.com/documentation/swiftui)
 
 ---
 
-*Built by donutbrew — the donut hole is a camera aperture.*
+**Branch:** `ios-native-app` — Native iOS only, no web/server files
