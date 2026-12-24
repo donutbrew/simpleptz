@@ -3,6 +3,7 @@ import SwiftUI
 
 struct ContentView: View {
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @AppStorage("camera.selectedProfile") private var selectedID = ""
     @State private var cameras: [CameraSettings] = []
     @State private var loaded = false
@@ -34,13 +35,7 @@ struct ContentView: View {
             ScrollView {
                 VStack(spacing: 18) {
                     if let camera {
-                        Picker("Camera", selection: $selectedID) {
-                            ForEach(cameras) { profile in
-                                Text("\(profile.name) (\(profile.cameraProtocol.rawValue))").tag(profile.id.uuidString)
-                            }
-                        }
-                        .pickerStyle(.menu)
-                        .disabled(moving)
+                        cameraButtons(selected: camera.id)
                         if camera.cameraProtocol.supportsPreview {
                             previewControls
                         } else {
@@ -96,6 +91,38 @@ struct ContentView: View {
         .task(id: target) {
             await watchPreview(target)
         }
+    }
+
+    private func cameraButtons(selected: UUID) -> some View {
+        let columns = Array(repeating: GridItem(.flexible(), spacing: 8),
+                            count: dynamicTypeSize.isAccessibilitySize ? 2 : 4)
+        return LazyVGrid(columns: columns, spacing: 8) {
+            ForEach(cameras) { profile in
+                let isSelected = profile.id == selected
+                Button {
+                    selectedID = profile.id.uuidString
+                } label: {
+                    Text(profile.name)
+                        .font(.subheadline.weight(isSelected ? .semibold : .regular))
+                        .multilineTextAlignment(.center)
+                        .lineLimit(2, reservesSpace: true)
+                        .padding(.horizontal, 4)
+                        .padding(.vertical, 6)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .background(isSelected ? Color.accentColor.opacity(0.16) : Color.secondary.opacity(0.10),
+                                    in: .rect(cornerRadius: 8))
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 8)
+                                .strokeBorder(isSelected ? Color.accentColor : Color.clear)
+                        }
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(profile.name)
+                .accessibilityValue(profile.cameraProtocol.rawValue)
+                .accessibilityAddTraits(isSelected ? .isSelected : [])
+            }
+        }
+        .disabled(moving)
     }
 
     private var previewControls: some View {
