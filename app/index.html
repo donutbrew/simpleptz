@@ -348,11 +348,11 @@ input[type=range]::-webkit-slider-thumb {
 }
 .modal-title { font-family: var(--mono); font-size: 11px; letter-spacing: 3px; color: var(--accent); text-transform: uppercase; }
 .cfg-hdrs {
-  display: grid; grid-template-columns: 22px 1fr 1fr 1fr 28px; gap: 6px;
+  display: grid; grid-template-columns: 22px 1fr 1fr 1fr 92px 28px; gap: 6px;
 }
 .cfg-hdrs span { font-family: var(--mono); font-size: 9px; letter-spacing: 1px; color: var(--dim); text-transform: uppercase; }
 .cfg-row {
-  display: grid; grid-template-columns: 22px 1fr 1fr 1fr 28px; gap: 6px; align-items: center;
+  display: grid; grid-template-columns: 22px 1fr 1fr 1fr 92px 28px; gap: 6px; align-items: center;
 }
 .cfg-num { font-family: var(--mono); font-size: 13px; color: var(--dim); text-align: center; }
 .cfg-in {
@@ -362,6 +362,12 @@ input[type=range]::-webkit-slider-thumb {
 }
 .cfg-in:focus { border-color: var(--accent); }
 .cfg-in::placeholder { color: var(--dim); }
+.cfg-select {
+  background: var(--btn); border: 1px solid var(--border); border-radius: 6px;
+  color: var(--text); font-family: var(--mono); font-size: 10px;
+  padding: 8px 4px; outline: none; width: 100%; height: 31px;
+}
+.cfg-select:focus { border-color: var(--accent); }
 .del-btn {
   background: transparent; border: 1px solid var(--border); border-radius: 5px;
   color: var(--dim); font-size: 13px; width: 28px; height: 28px;
@@ -443,9 +449,9 @@ input[type=range]::-webkit-slider-thumb {
   .dpad.d8 { grid-template-columns: 64px 64px 64px; grid-template-rows: 64px 64px 64px; }
   .two-col { grid-template-columns: 216px 1fr; }
   .pt-wrap, .zf-wrap { width: 216px; }
-  .cfg-hdrs { grid-template-columns: 20px 1fr 1fr 28px; }
+  .cfg-hdrs { grid-template-columns: 20px 1fr 1fr 92px 28px; }
   .cfg-hdrs .ch { display: none; }
-  .cfg-row  { grid-template-columns: 20px 1fr 1fr 28px; }
+  .cfg-row  { grid-template-columns: 20px 1fr 1fr 92px 28px; }
   .cfg-row  .ci { display: none; }
 }
 </style>
@@ -621,7 +627,7 @@ input[type=range]::-webkit-slider-thumb {
     <div class="modal-title">Camera Configuration</div>
     <div class="cfg-hdrs">
       <span></span><span>Name</span><span>IP Address</span>
-      <span class="ch">User:Pass</span><span></span>
+      <span class="ch">User:Pass</span><span>Protocol</span><span></span>
     </div>
     <div id="cfgRows"></div>
     <div class="cam-count-row">
@@ -665,16 +671,23 @@ function esc(s) {
 
 // ── Data ───────────────────────────────────────────────────────────
 var DEFAULT_CAMS = [
-  {name:'CAM 1',ip:'192.168.100.51',user:'admin',pass:'admin'},
-  {name:'CAM 2',ip:'192.168.100.52',user:'admin',pass:'admin'},
-  {name:'CAM 3',ip:'192.168.100.53',user:'admin',pass:'admin'},
-  {name:'CAM 4',ip:'192.168.100.54',user:'admin',pass:'admin'},
+  {name:'CAM 1',ip:'192.168.100.51',user:'admin',pass:'admin',protocol:'smtav'},
+  {name:'CAM 2',ip:'192.168.100.52',user:'admin',pass:'admin',protocol:'smtav'},
+  {name:'CAM 3',ip:'192.168.100.53',user:'admin',pass:'admin',protocol:'smtav'},
+  {name:'CAM 4',ip:'192.168.100.54',user:'admin',pass:'admin',protocol:'smtav'},
 ];
 var cameras = loadCameras(), selectedCam = 0, presetMode = 'call', draftCameras = [];
 var camStatus = {};
 
 function loadCameras() {
-  try { var s = localStorage.getItem('ptz_cameras'); if (s) return JSON.parse(s); } catch(e){}
+  try {
+    var s = localStorage.getItem('ptz_cameras');
+    if (s) {
+      var saved=JSON.parse(s);
+      saved.forEach(function(c){ if(!c.protocol) c.protocol='smtav'; });
+      return saved;
+    }
+  } catch(e){}
   return JSON.parse(JSON.stringify(DEFAULT_CAMS));
 }
 function saveCameras() {
@@ -764,11 +777,36 @@ function handlePreset(n) {
 function sendPTZ(path) {
   var c = cameras[selectedCam];
   if (!c||!c.ip) { showToast('No camera IP','err'); return; }
-  fetch('http://'+c.ip+path, {
-    credentials:'include',
-    headers:{'Authorization':'Basic '+btoa(c.user+':'+c.pass)},
-    mode:'no-cors'
-  }).catch(function(){});
+
+  if(c.protocol==='hisilicon') {
+    var match=path.match(/ptzcmd&([^&]+)/);
+    if(!match) return;
+    var action=match[1];
+    var parts=path.split('&');
+
+    if(action==='ptzstop') {
+      path='/cgi-bin/hi3510/ptzctrl.cgi?-step=0&-speed=1&-act=stop';
+    } else if(action==='left'||action==='right'||action==='up'||action==='down'||
+              action==='leftup'||action==='rightup'||action==='leftdown'||action==='rightdown') {
+      path='/cgi-bin/hi3510/ptzctrl.cgi?-step=1&-speed=1&-act='+encodeURIComponent(action);
+    } else {
+      return;
+    }
+  }
+
+  fetch('/ptz', {
+    method:'POST',
+    headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({ip:c.ip,path:path,user:c.user||'admin',pass:c.pass||''})
+  }).then(function(response){
+    return response.json();
+  }).catch(function(){
+    return fetch('http://'+c.ip+path, {
+      credentials:'include',
+      headers:{'Authorization':'Basic '+btoa((c.user||'admin')+':'+(c.pass||''))},
+      mode:'no-cors'
+    }).catch(function(){});
+  });
 }
 function sendHome() { sendPTZ('/cgi-bin/ptzctrl.cgi?ptzcmd&home'); showToast('Home','ok'); }
 
@@ -879,6 +917,14 @@ function showToast(msg,type){
 // ── Online ping ────────────────────────────────────────────────────
 function pingCam(i){
   var c=cameras[i]; if(!c||!c.ip) return;
+  if(c.protocol==='hisilicon'){
+    fetch('/ptz',{method:'POST',headers:{'Content-Type':'application/json'},cache:'no-store',
+      body:JSON.stringify({ip:c.ip,path:'/cgi-bin/hi3510/ptzctrl.cgi?-step=0&-speed=1&-act=stop',user:c.user||'admin',pass:c.pass||''})
+    }).then(function(response){return response.json();})
+      .then(function(result){setDot(i,result.ok?'online':'offline');})
+      .catch(function(){setDot(i,'offline');});
+    return;
+  }
   fetch('http://'+c.ip+'/cgi-bin/param.cgi?get_device_conf',{
     mode:'no-cors', credentials:'include',
     headers:{'Authorization':'Basic '+btoa(c.user+':'+c.pass)},
@@ -913,6 +959,10 @@ function renderCfgRows(){
       '<input class="cfg-in" placeholder="CAM '+(i+1)+'" value="'+esc(c.name)+'" data-f="name">'+
       '<input class="cfg-in" placeholder="192.168.100.5'+(i+1)+'" value="'+esc(c.ip)+'" data-f="ip">'+
       '<input class="cfg-in ci" placeholder="admin:admin" value="'+esc(c.user)+':'+esc(c.pass)+'" data-f="creds">'+
+      '<select class="cfg-select" data-f="protocol" title="Camera protocol">'+
+        '<option value="smtav"'+(c.protocol==='smtav'?' selected':'')+'>SMTAV</option>'+
+        '<option value="hisilicon"'+(c.protocol==='hisilicon'?' selected':'')+'>HiSilicon</option>'+
+      '</select>'+
       '<button class="del-btn" data-di="'+i+'" title="Remove">&#10005;</button>';
     el.appendChild(row);
   });
@@ -932,10 +982,11 @@ function flushDraft(){
       var f=inp.dataset.f;
       if(f==='name')  draftCameras[i].name=inp.value.trim()||'CAM '+(i+1);
       if(f==='ip')    draftCameras[i].ip=inp.value.trim();
+      if(f==='protocol') draftCameras[i].protocol=inp.value||'smtav';
       if(f==='creds'){
         var pts=inp.value.split(':');
         draftCameras[i].user=pts[0].trim()||'admin';
-        draftCameras[i].pass=pts.slice(1).join(':').trim()||'admin';
+        draftCameras[i].pass=pts.slice(1).join(':').trim();
       }
     });
   });
@@ -943,7 +994,7 @@ function flushDraft(){
 function addCam(){
   flushDraft();
   var n=draftCameras.length+1;
-  draftCameras.push({name:'CAM '+n,ip:'',user:'admin',pass:'admin'});
+  draftCameras.push({name:'CAM '+n,ip:'',user:'admin',pass:'admin',protocol:'smtav'});
   renderCfgRows();
 }
 function removeCam(){

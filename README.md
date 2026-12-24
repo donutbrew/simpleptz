@@ -107,7 +107,12 @@ The following are saved to localStorage:
 
 ## Camera Compatibility
 
-Built for SMTAV PTZ cameras using the HTTP CGI API. Works with any camera that supports the SMTAV CGI command set. Default credentials are `admin` / `admin`.
+Camera protocol is configurable per camera in Settings. Existing and newly added cameras default to SMTAV. Supported protocols:
+
+- **SMTAV**: pan, tilt, zoom, focus, presets, and home using the SMTAV CGI API. Default credentials are `admin` / `admin`.
+- **HiSilicon**: JAIOT Y03-W-style pan, tilt, diagonal, and stop commands using `/cgi-bin/hi3510/ptzctrl.cgi`. Enter credentials as `admin:` for a blank password.
+
+The HiSilicon profile currently supports movement and stop only; zoom, focus, presets, and home require a protocol-specific API extension.
 
 ## Network Requirements
 
