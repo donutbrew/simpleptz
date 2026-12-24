@@ -786,8 +786,13 @@ function sendPTZ(path) {
 
     if(action==='ptzstop') {
       path='/cgi-bin/hi3510/ptzctrl.cgi?-step=0&-speed=1&-act=stop';
-    } else if(action==='left'||action==='right'||action==='up'||action==='down'||
-              action==='leftup'||action==='rightup'||action==='leftdown'||action==='rightdown') {
+    } else if(action==='leftup'||action==='rightup'||action==='leftdown'||action==='rightdown') {
+      var horizontal=action.indexOf('left')===0?'left':'right';
+      var vertical=action.indexOf('up')>0?'up':'down';
+      sendPTZ('/cgi-bin/ptzctrl.cgi?ptzcmd&'+horizontal+'&1&1');
+      sendPTZ('/cgi-bin/ptzctrl.cgi?ptzcmd&'+vertical+'&1&1');
+      return;
+    } else if(action==='left'||action==='right'||action==='up'||action==='down') {
       path='/cgi-bin/hi3510/ptzctrl.cgi?-step=1&-speed=1&-act='+encodeURIComponent(action);
     } else {
       return;
