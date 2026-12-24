@@ -34,7 +34,11 @@ python ./app.py
 Then point your iPad or other device to that web address. I'd recommend adding it you add it to your home screen 
 (create a web app).
 
-Tap **⚙** to configure camera names, IP addresses, and credentials. Tap **☀/🌙** to toggle light/dark mode.
+Tap **⚙** to configure camera names, IP addresses, credentials, camera protocol, and video preview. Tap **☀/🌙** to toggle light/dark mode.
+
+### Video preview
+
+Enable **Video preview** in Settings to show the HiSilicon Y03-W stream beside the PTZ controls. The local server transcodes the camera's RTP/H.264 `/livestream/11` feed to browser-compatible MJPEG. FFmpeg must be available on the server machine.
 
 ### Selecting a camera
 

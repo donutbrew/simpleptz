@@ -137,6 +137,19 @@ header {
   display: none; /* visual divider between cols if needed */
 }
 
+/* ── Video preview ── */
+.preview-panel {
+  display: none; width: 100%; min-width: 0; aspect-ratio: 16/9;
+  background: #080a0c; border: 1px solid var(--border); border-radius: 8px;
+  overflow: hidden; align-items: center; justify-content: center;
+}
+.preview-panel.visible { display: flex; }
+.preview-panel img { width: 100%; height: 100%; object-fit: contain; }
+.preview-placeholder {
+  font-family: var(--mono); font-size: 10px; letter-spacing: 1px; color: var(--dim);
+  text-transform: uppercase;
+}
+
 /* ── Pan/Tilt section ── */
 .pt-wrap { display: flex; flex-direction: column; align-items: center; gap: 8px; width: 224px; }
 .pt-header {
@@ -556,6 +569,11 @@ input[type=range]::-webkit-slider-thumb {
       </div>
     </div>
 
+    <div class="preview-panel" id="videoPreview">
+      <div class="preview-placeholder" id="previewPlaceholder">Preview off</div>
+      <img id="previewImage" alt="Camera preview" onerror="retryPreview()" hidden>
+    </div>
+
   </div>
 
   <!-- ── Row 2: Zoom+Focus | Speed ── -->
@@ -635,6 +653,13 @@ input[type=range]::-webkit-slider-thumb {
       <button class="count-btn" id="removeCamBtn" onclick="removeCam()">&#8722;</button>
       <div class="count-num" id="camCountNum">4</div>
       <button class="count-btn" onclick="addCam()">+</button>
+    </div>
+    <div class="toggle-row">
+      <div class="toggle-lbl">Video preview</div>
+      <label class="tog">
+        <input type="checkbox" id="videoPreviewToggle" onchange="setVideoPreview(this.checked)">
+        <span class="tog-track"></span>
+      </label>
     </div>
     <div class="toggle-row">
       <div class="toggle-lbl">Keep screen awake</div>
@@ -730,6 +755,50 @@ function getTilt() { return document.getElementById('tiltSpeed').value; }
 function getZoom() { return document.getElementById('zoomSpeed').value; }
 
 // ── Camera selector ────────────────────────────────────────────────
+function previewUrl(c) {
+  if(!c||c.protocol!=='hisilicon'||!c.ip) return '';
+  var params=new URLSearchParams({ip:c.ip,user:c.user||'admin',pass:c.pass||''});
+  return '/preview?'+params.toString();
+}
+function applyVideoPreview() {
+  var enabled=localStorage.getItem('ptz_preview')==='1';
+  var panel=document.getElementById('videoPreview');
+  var image=document.getElementById('previewImage');
+  var placeholder=document.getElementById('previewPlaceholder');
+  var c=cameras[selectedCam];
+  panel.classList.toggle('visible', enabled);
+  if(enabled&&c&&c.protocol==='hisilicon'){
+    var url=previewUrl(c);
+    if(image.getAttribute('src')!==url) image.setAttribute('src',url);
+    image.hidden=false;
+    placeholder.hidden=true;
+  }else{
+    image.hidden=true;
+    image.removeAttribute('src');
+    placeholder.hidden=false;
+    placeholder.textContent=c&&c.protocol!=='hisilicon'?'Preview requires HiSilicon':'Preview off';
+  }
+}
+var previewRetryTimer=null;
+function retryPreview() {
+  var c=cameras[selectedCam];
+  if(localStorage.getItem('ptz_preview')!=='1'||!c||c.protocol!=='hisilicon') return;
+  clearTimeout(previewRetryTimer);
+  previewRetryTimer=setTimeout(function(){
+    var image=document.getElementById('previewImage');
+    var url=previewUrl(c)+'&retry='+Date.now();
+    image.setAttribute('src',url);
+  },3000);
+}
+function setVideoPreview(on) {
+  localStorage.setItem('ptz_preview',on?'1':'0');
+  applyVideoPreview();
+}
+function loadVideoPreview() {
+  document.getElementById('videoPreviewToggle').checked=localStorage.getItem('ptz_preview')==='1';
+  applyVideoPreview();
+}
+
 function renderCams() {
   var el = document.getElementById('camSelector');
   el.innerHTML = '';
@@ -741,7 +810,7 @@ function renderCams() {
       '<div class="cam-name">'+ esc(c.name) +'</div>'+
       '<div class="cam-ip">'  + esc(c.ip)   +'</div>'+
       '<div class="cam-dot'   + (camStatus[i]?' '+camStatus[i]:'') +'" id="dot-'+i+'"></div>';
-    b.onclick = function() { selectedCam=i; renderCams(); };
+    b.onclick = function() { selectedCam=i; renderCams(); applyVideoPreview(); };
     el.appendChild(b);
   });
 }
@@ -1088,6 +1157,7 @@ loadTheme();
 loadCtrl();
 loadSpeeds();
 loadWakeLock();
+loadVideoPreview();
 renderCams();
 renderPresets();
 bindBtns();

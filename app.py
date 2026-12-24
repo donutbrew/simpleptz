@@ -6,7 +6,9 @@ import json
 import socket
 import subprocess
 import threading
+import time
 import urllib.error
+import urllib.parse
 import urllib.request
 import webbrowser
 
@@ -42,6 +44,80 @@ def launch_edge_app(url: str):
 
 
 class PTZHandler(http.server.SimpleHTTPRequestHandler):
+    def do_GET(self):
+        parsed = urllib.parse.urlparse(self.path)
+        if parsed.path != "/preview":
+            super().do_GET()
+            return
+
+        params = urllib.parse.parse_qs(parsed.query)
+        ip = params.get("ip", [""])[0].strip()
+        user = params.get("user", ["admin"])[0]
+        password = params.get("pass", [""])[0]
+        if not ip:
+            self.send_error(400, "Missing camera IP")
+            return
+
+        credentials = base64.b64encode(f"{user}:{password}".encode("utf-8")).decode("ascii")
+        command = [
+            "ffmpeg", "-hide_banner", "-loglevel", "error",
+            "-fflags", "nobuffer", "-timeout", "5000000",
+            "-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "5",
+            "-headers", f"Authorization: Basic {credentials}\r\n",
+            "-i", f"http://{ip}/livestream/11",
+            "-an", "-sn", "-vf", "scale=640:-2", "-r", "15", "-q:v", "5",
+            "-f", "mjpeg", "pipe:1",
+        ]
+
+        try:
+            subprocess.Popen(["ffmpeg", "-version"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).wait(timeout=2)
+        except FileNotFoundError:
+            self.send_error(500, "FFmpeg is required for video preview")
+            return
+
+        self.send_response(200)
+        self.send_header("Content-Type", "multipart/x-mixed-replace; boundary=frame")
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+
+        process = None
+        try:
+            while True:
+                try:
+                    process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+                except OSError:
+                    break
+
+                buffer = b""
+                try:
+                    while process.poll() is None:
+                        chunk = process.stdout.read(4096)
+                        if not chunk:
+                            break
+                        buffer += chunk
+                        while True:
+                            start = buffer.find(b"\xff\xd8")
+                            end = buffer.find(b"\xff\xd9", start + 2)
+                            if start < 0 or end < 0:
+                                break
+                            frame = buffer[start:end + 2]
+                            buffer = buffer[end + 2:]
+                            self.wfile.write(b"--frame\r\nContent-Type: image/jpeg\r\nContent-Length: " + str(len(frame)).encode("ascii") + b"\r\n\r\n")
+                            self.wfile.write(frame + b"\r\n")
+                            self.wfile.flush()
+                except (BrokenPipeError, ConnectionResetError):
+                    break
+
+                process.wait()
+                time.sleep(2)
+        finally:
+            if process is not None and process.poll() is None:
+                process.terminate()
+                try:
+                    process.wait(timeout=2)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+
     def do_POST(self):
         if self.path != "/ptz":
             self.send_error(404)
@@ -92,7 +168,7 @@ args = parser.parse_args()
 
 url = f"http://{get_ip()}:8080"
 handler = functools.partial(PTZHandler, directory="app")
-httpd = http.server.HTTPServer(("0.0.0.0", 8080), handler)
+httpd = http.server.ThreadingHTTPServer(("0.0.0.0", 8080), handler)
 
 print(f"Open SimplePTZ by pointing your browser to \033[1m{url}\033[0m")
 print("Press Ctrl+C to stop.")
