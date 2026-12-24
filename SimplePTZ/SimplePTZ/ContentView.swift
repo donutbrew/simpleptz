@@ -3,37 +3,53 @@ import SwiftUI
 
 struct ContentView: View {
     @Environment(\.scenePhase) private var scenePhase
-    @State private var camera = CameraSettings()
+    @AppStorage("camera.selectedProfile") private var selectedID = ""
+    @State private var cameras: [CameraSettings] = []
+    @State private var loaded = false
     @State private var draft = CameraSettings()
     @State private var preview = CameraSurface()
     @State private var showSettings = false
+    @State private var showEditor = false
     @State private var previewEnabled = false
     @State private var streaming = false
     @State private var streamError: String?
     @State private var settingsError: String?
+    @State private var editorError: String?
     @State private var controlError: String?
     @State private var moving = false
 
+    private var camera: CameraSettings? {
+        cameras.first { $0.id.uuidString == selectedID } ?? cameras.first
+    }
+
+    private var previewCamera: CameraSettings? {
+        guard previewEnabled, scenePhase == .active, !showSettings,
+              let camera, camera.cameraProtocol.supportsPreview else { return nil }
+        return camera
+    }
+
     var body: some View {
+        let target = previewCamera
         NavigationStack {
             ScrollView {
                 VStack(spacing: 18) {
-                    PreviewSurface(surface: preview)
-                        .aspectRatio(16 / 9, contentMode: .fit)
-                        .background(.black)
-                        .clipShape(.rect(cornerRadius: 12))
-                        .accessibilityLabel("Camera preview")
-                    if let streamError {
-                        Text(streamError).foregroundStyle(.red)
-                    } else if previewEnabled && !streaming {
-                        ProgressView("Connecting to camera")
-                    } else if streaming {
-                        Label("Live", systemImage: "video.fill").foregroundStyle(.green)
+                    if let camera {
+                        Picker("Camera", selection: $selectedID) {
+                            ForEach(cameras) { profile in
+                                Text("\(profile.name) (\(profile.cameraProtocol.rawValue))").tag(profile.id.uuidString)
+                            }
+                        }
+                        .pickerStyle(.menu)
+                        .disabled(moving)
+                        if camera.cameraProtocol.supportsPreview {
+                            previewControls
+                        } else {
+                            Label("Preview not available for SMTAV", systemImage: "video.slash")
+                                .foregroundStyle(.secondary)
+                        }
+                    } else if loaded {
+                        ContentUnavailableView("No Cameras", systemImage: "video.slash")
                     }
-                    Button(previewEnabled ? "Stop Preview" : "Start Preview") {
-                        previewEnabled.toggle()
-                    }
-                    .buttonStyle(.borderedProminent)
 
                     VStack(spacing: 8) {
                         control(.up, "Tilt up", "arrow.up")
@@ -59,6 +75,7 @@ struct ContentView: View {
                     }
                     if let settingsError {
                         Text(settingsError).foregroundStyle(.red)
+                        if !loaded { Button("Retry", action: loadCameras) }
                     }
                 }
                 .padding()
@@ -66,68 +83,144 @@ struct ContentView: View {
             .navigationTitle("SimplePTZ")
             .toolbar {
                 Button("Camera Settings", systemImage: "gear") {
-                    draft = camera
                     settingsError = nil
+                    showEditor = false
                     showSettings = true
                 }
-                .disabled(moving)
+                .disabled(moving || !loaded)
             }
         }
         .sheet(isPresented: $showSettings) { settings }
-        .onAppear {
-            do { camera = try CameraSettings.load() }
-            catch { settingsError = error.localizedDescription }
+        .onAppear { if !loaded { loadCameras() } }
+        .onChange(of: selectedID) { controlError = nil }
+        .task(id: target) {
+            await watchPreview(target)
         }
-        .task(id: previewEnabled && scenePhase == .active && !showSettings ? camera : nil) {
-            await watchPreview()
+    }
+
+    private var previewControls: some View {
+        VStack(spacing: 18) {
+            PreviewSurface(surface: preview)
+                .aspectRatio(16 / 9, contentMode: .fit)
+                .background(.black)
+                .clipShape(.rect(cornerRadius: 12))
+                .accessibilityLabel("Camera preview")
+            if let streamError {
+                Text(streamError).foregroundStyle(.red)
+            } else if previewEnabled && !streaming {
+                ProgressView("Connecting to camera")
+            } else if streaming {
+                Label("Live", systemImage: "video.fill").foregroundStyle(.green)
+            }
+            Button(previewEnabled ? "Stop Preview" : "Start Preview") {
+                previewEnabled.toggle()
+            }
+            .buttonStyle(.borderedProminent)
         }
     }
 
     private var settings: some View {
         NavigationStack {
-            Form {
-                TextField("Camera host", text: $draft.host)
-                    .keyboardType(.URL)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                TextField("HTTP port", text: $draft.port).keyboardType(.numberPad)
-                TextField("Stream path", text: $draft.path)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                TextField("Username", text: $draft.username)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                SecureField("Password (can be empty)", text: $draft.password)
+            List {
+                ForEach(cameras) { profile in
+                    Button {
+                        edit(profile)
+                    } label: {
+                        LabeledContent(profile.name, value: profile.cameraProtocol.rawValue)
+                    }
+                    .swipeActions(allowsFullSwipe: false) {
+                        Button("Delete", systemImage: "trash", role: .destructive) { delete(profile) }
+                    }
+                }
                 if let settingsError { Text(settingsError).foregroundStyle(.red) }
             }
-            .navigationTitle("Camera Settings")
+            .navigationTitle("Cameras")
+            .navigationDestination(isPresented: $showEditor) { cameraEditor }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") {
+                    Button("Done") {
                         settingsError = nil
                         showSettings = false
                     }
                 }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") {
-                        do {
-                            try draft.save()
-                            camera = draft
-                            controlError = nil
-                            settingsError = nil
-                            showSettings = false
-                        } catch { settingsError = error.localizedDescription }
+                ToolbarItem(placement: .primaryAction) {
+                    Button("Add Camera", systemImage: "plus") {
+                        edit(CameraSettings(name: "Camera \(cameras.count + 1)", host: ""))
                     }
                 }
             }
         }
     }
 
+    private var cameraEditor: some View {
+        Form {
+            TextField("Name", text: $draft.name)
+            Picker("Protocol", selection: $draft.cameraProtocol) {
+                ForEach(CameraProtocol.allCases, id: \.self) { option in
+                    Text(option.rawValue).tag(option)
+                }
+            }
+            TextField("Camera host", text: $draft.host)
+                .keyboardType(.URL)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+            TextField("HTTP port", text: $draft.port).keyboardType(.numberPad)
+            if draft.cameraProtocol.supportsPreview {
+                TextField("Stream path", text: $draft.path)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+            }
+            TextField("Username", text: $draft.username)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+            SecureField("Password (can be empty)", text: $draft.password)
+            if let editorError { Text(editorError).foregroundStyle(.red) }
+        }
+        .navigationTitle(cameras.contains { $0.id == draft.id } ? "Edit Camera" : "Add Camera")
+        .toolbar {
+            ToolbarItem(placement: .confirmationAction) {
+                Button("Save") {
+                    do {
+                        let isNew = !cameras.contains { $0.id == draft.id }
+                        cameras = try draft.save(in: cameras)
+                        if isNew { selectedID = draft.id.uuidString }
+                        if selectedID == draft.id.uuidString { controlError = nil }
+                        showEditor = false
+                    } catch { editorError = error.localizedDescription }
+                }
+            }
+        }
+    }
+
+    private func loadCameras() {
+        do {
+            cameras = try CameraSettings.loadAll()
+            selectedID = camera?.id.uuidString ?? ""
+            settingsError = nil
+            loaded = true
+        } catch { settingsError = error.localizedDescription }
+    }
+
+    private func edit(_ profile: CameraSettings) {
+        draft = profile
+        settingsError = nil
+        editorError = nil
+        showEditor = true
+    }
+
+    private func delete(_ profile: CameraSettings) {
+        do {
+            cameras = try profile.delete(from: cameras)
+            selectedID = camera?.id.uuidString ?? ""
+            settingsError = nil
+        } catch { settingsError = error.localizedDescription }
+    }
+
     private func control(_ movement: CameraConnection.Movement, _ label: String, _ icon: String) -> some View {
         Button {
+            guard let target = camera else { return }
             moving = true
             controlError = nil
-            let target = camera
             Task {
                 defer { moving = false }
                 if movement != .stop {
@@ -136,7 +229,7 @@ struct ContentView: View {
                         try await Task.sleep(for: .milliseconds(200))
                     } catch { controlError = error.localizedDescription }
                 }
-                do { try await CameraConnection.move(.stop, camera: target) }
+                do { try await CameraConnection.move(movement, stopping: true, camera: target) }
                 catch {
                     let message = "Could not stop camera movement: \(error.localizedDescription)"
                     controlError = controlError.map { "\($0) \(message)" } ?? message
@@ -146,19 +239,19 @@ struct ContentView: View {
             Image(systemName: icon).frame(width: 44, height: 32)
         }
         .accessibilityLabel(label)
-        .disabled(moving)
+        .disabled(moving || camera == nil)
     }
 
-    private func watchPreview() async {
-        guard !Task.isCancelled else { return }
+    private func watchPreview(_ target: CameraSettings?) async {
+        guard !Task.isCancelled, target == previewCamera else { return }
         let renderer = preview.videoLayer.sampleBufferRenderer
         renderer.flush(removingDisplayedImage: true, completionHandler: nil)
         streaming = false
         streamError = nil
-        guard previewEnabled, scenePhase == .active, !showSettings else { return }
+        guard let target else { return }
         do {
-            try await CameraConnection.watch(camera) { sample in
-                guard !Task.isCancelled else { return }
+            try await CameraConnection.watch(target) { sample in
+                guard !Task.isCancelled, target == previewCamera else { return }
                 if renderer.status == .failed {
                     streamError = renderer.error?.localizedDescription ?? "The video decoder could not display the stream."
                     streaming = false
@@ -168,7 +261,7 @@ struct ContentView: View {
                 streaming = true
             }
         } catch {
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, target == previewCamera else { return }
             streaming = false
             streamError = error.localizedDescription
         }
